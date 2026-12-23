@@ -1,0 +1,212 @@
+import AppKit
+import AVFoundation
+import ScreenCaptureKit
+import SwiftUI
+import ZaberCore
+
+/// Řídí nahrávání od výběru záběru po uložení do knihovny.
+final class RecordingController {
+    private enum State { case idle, preparing, recording, finishing }
+
+    private let model: AppModel
+    private var state = State.idle
+    private var recorder: ScreenRecorder?
+    private var draft: LibraryStore.Draft?
+    /// Zdroj skončil ještě během spouštění.
+    private var earlyFailure: (any Error)?
+    private var panels: [NSPanel] = []
+    private var screen: NSScreen?
+    var hiddenWindows: () -> Set<CGWindowID> = { [] }
+    var onStateChange: () -> Void = {}
+    var onFinished: (ShotItem, NSScreen?) -> Void = { _, _ in }
+
+    init(model: AppModel) { self.model = model }
+
+    var isActive: Bool { state != .idle }
+
+    /// Zkratka i tlačítko: spustí, nebo ukončí.
+    func toggle() async {
+        switch state {
+        case .idle: await start()
+        case .recording: await stop()
+        case .preparing, .finishing: break
+        }
+    }
+
+    private func start() async {
+        state = .preparing
+        do {
+            guard try await begin() else { cleanUp(); return }
+            state = .recording
+            model.recordingSince = Date()
+            onStateChange()
+            if let earlyFailure { await stop(after: earlyFailure) }
+        } catch {
+            if let draft { try? await model.store.discard(draft) }
+            cleanUp()
+            model.reportError("Nahrávání se nepodařilo spustit", error)
+        }
+    }
+
+    private func begin() async throws -> Bool {
+        if model.recordsMicrophone { guard await AVCaptureDevice.requestAccess(for: .audio) else { throw RecordingError.microphoneDenied } }
+        if model.recordsCamera { guard await AVCaptureDevice.requestAccess(for: .video) else { throw RecordingError.cameraDenied } }
+
+        // Co se bude nahrávat.
+        guard var screen = NSScreen.underMouse ?? NSScreen.screens.first else { throw CaptureError.noDisplay }
+        var area: CGRect?, window: WindowInfo?
+        if model.recordKind != .screen {
+            let windows = Capture.windows()
+            let shots = try await Capture.displays(NSScreen.screens, excluding: hiddenWindows())
+            switch await SelectionOverlay(shots: shots, windows: windows, mode: model.recordKind == .area ? .area : .window).run() {
+            case .cancelled: return false
+            case .area(_, _, let rect, let id):
+                area = rect
+                screen = NSScreen.screens.first { $0.displayID == id } ?? screen
+            case .window(let target): window = target
+            }
+        }
+        self.screen = screen
+
+        // Ovládání je na obrazovce, v záznamu ale být nesmí; proto vzniká před výběrem oken.
+        showControls(on: screen)
+        let camera = model.recordsCamera ? AVCaptureDevice.default(for: .video) : nil
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let hidden = hiddenWindows().union(panels.map { CGWindowID($0.windowNumber) })
+        let filter: SCContentFilter, region: CGRect
+        if let window {
+            guard let target = content.windows.first(where: { $0.windowID == window.id }) else { throw CaptureError.windowGone }
+            filter = SCContentFilter(desktopIndependentWindow: target)
+            region = target.frame
+        } else {
+            guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else { throw CaptureError.noDisplay }
+            filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { hidden.contains($0.windowID) })
+            let origin = screen.topLeftFrame
+            region = area.map { $0.offsetBy(dx: origin.minX, dy: origin.minY) } ?? origin
+        }
+        let size = area?.size ?? filter.contentRect.size, pixels = Self.pixelSize(size, scale: CGFloat(filter.pointPixelScale))
+        var options = ScreenRecorder.Options(width: pixels.width, height: pixels.height, area: area, region: region)
+        options.systemAudio = model.recordsSystemAudio; options.microphone = model.recordsMicrophone
+        options.camera = camera?.uniqueID; options.tracksWindow = window?.id
+
+        let now = Date()
+        let item = ShotItem(number: model.nextNumber(), name: window.flatMap { $0.title.isEmpty ? nil : $0.title } ?? AppModel.defaultName(now, recording: true), createdAt: now, source: .recording,
+                            pixelWidth: pixels.width, pixelHeight: pixels.height, scale: Double(filter.pointPixelScale), duration: 0)
+        let project = MovieProject(duration: 0, style: model.defaultStyle, hasSystemAudio: options.systemAudio, hasMicrophone: options.microphone)
+        let draft = try await model.store.beginRecording(item, project: project)
+        self.draft = draft
+        let recorder = try ScreenRecorder(draft: draft, filter: filter, options: options) { [weak self] error in
+            Task { @MainActor in await self?.stop(after: error) }
+        }
+        self.recorder = recorder
+        if let session = recorder.session { showCamera(session, on: screen) }
+        try await recorder.start()
+        return true
+    }
+
+    /// Sudé rozměry s delší stranou nejvýš 3840 pixelů.
+    static func pixelSize(_ size: CGSize, scale: CGFloat) -> (width: Int, height: Int) {
+        let limit = min(1, 3840 / max(1, max(size.width, size.height) * scale))
+        func even(_ value: CGFloat) -> Int { max(2, Int((value * scale * limit / 2).rounded(.down)) * 2) }
+        return (even(size.width), even(size.height))
+    }
+
+    func stop(after failure: (any Error)? = nil) async {
+        if state == .preparing { earlyFailure = failure }
+        guard state == .recording, let recorder, let draft else { return }
+        state = .finishing
+        model.recordingSince = nil
+        onStateChange()
+        panels.forEach { $0.orderOut(nil) }
+        // I když se závěr nepovede, dříve zapsané části jsou na disku a jde je dokončit.
+        let problem: (any Error)?
+        do { try await recorder.stop(); problem = failure } catch { problem = failure ?? error }
+        do {
+            let item = try await model.store.finishRecording(draft)
+            model.insert(item)
+            let screen = screen
+            cleanUp()
+            onFinished(item, screen)
+            if let problem { model.reportError("Nahrávání skončilo dřív", RecordingError.interrupted(problem.localizedDescription)) }
+        } catch {
+            cleanUp()
+            model.reportError("Nahrávku se nepodařilo uložit", problem ?? error)
+        }
+    }
+
+    /// Před ukončením aplikace: uloží, co běží, a počká na zápis.
+    func finish() async {
+        if state == .recording { await stop() }
+        while state == .finishing { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    private func cleanUp() {
+        panels.forEach { $0.orderOut(nil) }
+        panels = []; recorder = nil; draft = nil; screen = nil; earlyFailure = nil
+        state = .idle
+        model.recordingSince = nil
+        onStateChange()
+    }
+
+    // MARK: Plovoucí ovládání
+
+    private func panel(_ size: CGSize, at origin: CGPoint) -> NSPanel {
+        let panel = NSPanel(contentRect: CGRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.isReleasedWhenClosed = false
+        panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
+        panels.append(panel)
+        return panel
+    }
+
+    private func showControls(on screen: NSScreen) {
+        let size = CGSize(width: 178, height: 48), area = screen.visibleFrame
+        let panel = panel(size, at: CGPoint(x: area.midX - size.width / 2, y: area.minY + 18))
+        panel.contentView = ClickHost(rootView: RecordingBar(model: model) { [weak self] in Task { await self?.stop() } })
+        panel.orderFrontRegardless()
+    }
+
+    private func showCamera(_ session: AVCaptureSession, on screen: NSScreen) {
+        let area = screen.visibleFrame
+        let panel = panel(CGSize(width: 150, height: 150), at: CGPoint(x: area.maxX - 174, y: area.minY + 24))
+        let view = NSView(), layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill; layer.cornerRadius = 75; layer.masksToBounds = true
+        view.layer = layer; view.wantsLayer = true
+        view.setAccessibilityLabel("Náhled kamery, v záznamu je zvlášť")
+        panel.contentView = view
+        panel.orderFrontRegardless()
+    }
+}
+
+/// Panel nebývá aktivní, první kliknutí proto musí rovnou platit.
+final class ClickHost<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+struct RecordingBar: View {
+    let model: AppModel
+    let stop: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle().fill(Color(.sRGB, red: 1, green: 0.32, blue: 0.24)).frame(width: 10, height: 10).opacity(model.recordingSince == nil ? 0.4 : 1)
+            Group {
+                if let since = model.recordingSince {
+                    TimelineView(.periodic(from: since, by: 1)) { context in Text(Czech.time(context.date.timeIntervalSince(since) + 0.05)) }
+                } else {
+                    Text("Příprava")
+                }
+            }
+            .monospacedDigit().font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Ukončit", action: stop).buttonStyle(GlossyButtonStyle()).disabled(model.recordingSince == nil).help("Ukončit nahrávání a\u{A0}uložit")
+        }
+        .foregroundStyle(.white)
+        .padding(.leading, 16).padding(.trailing, 9)
+        .frame(width: 178, height: 48)
+        .background(Mood.color(0x2A0A14), in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.edge))
+        .environment(\.colorScheme, .dark)
+    }
+}

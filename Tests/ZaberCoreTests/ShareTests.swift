@@ -1,0 +1,154 @@
+import CoreGraphics
+import Foundation
+import Network
+import Testing
+@testable import ZaberCore
+
+/// Nepřesměrovává samo, aby bylo vidět přesnou odpověď.
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
+}
+
+@Suite(.serialized) struct ShareTests {
+    private let root = FileManager.default.temporaryDirectory.appending(path: "zaber-sdileni-\(UUID().uuidString)")
+    private func clean() { try? FileManager.default.removeItem(at: root) }
+
+    private func share(_ store: ShareStore, content: Data = Data((0..<1000).map { UInt8($0 % 251) }), title: String = "Snímek", kind: Share.Kind = .png, lifetime: TimeInterval = 3600, comments: Bool = true) async throws -> Share {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try content.write(to: file)
+        return try await store.create(itemID: UUID(), title: title, kind: kind, file: file, lifetime: lifetime, allowsComments: comments)
+    }
+
+    private func running(_ store: ShareStore, _ body: (URL) async throws -> Void) async throws {
+        // Náhodný port může mít jiný program, proto víc pokusů.
+        for attempt in 1...5 {
+            let server = ShareServer(store: store, loopbackOnly: true), port: UInt16
+            do { port = try await server.start(port: UInt16.random(in: 50_000...60_000)) } catch {
+                if attempt == 5 { throw error }
+                continue
+            }
+            defer { server.stop() }
+            return try await body(URL(string: "http://127.0.0.1:\(port)")!)
+        }
+    }
+
+    private func fetch(_ url: URL, method: String = "GET", headers: [String: String] = [:], body: String? = nil) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        request.httpMethod = method; request.httpBody = body.map { Data($0.utf8) }
+        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+        let (data, response) = try await URLSession.shared.data(for: request, delegate: NoRedirect())
+        return (data, response as! HTTPURLResponse)
+    }
+
+    @Test func revokedLinkStopsWorking() async throws {
+        defer { clean() }
+        let store = ShareStore(root: root), content = Data("obsah".utf8), share = try await share(store, content: content)
+        try await running(store) { base in
+            let url = base.appending(path: "s/\(share.token)")
+            #expect(try await fetch(url).1.statusCode == 200)
+            #expect(try await fetch(url.appending(path: "obsah")).0 == content)
+            try await store.revoke(share.token)
+            let gone = try await fetch(url), unknown = try await fetch(base.appending(path: "s/\(try ShareStore.makeToken())"))
+            #expect(gone.1.statusCode == 404 && gone.0 == unknown.0, "zrušený a neexistující odkaz nejdou rozlišit")
+            #expect(try await fetch(url.appending(path: "obsah")).1.statusCode == 404)
+        }
+        #expect(await ShareStore(root: root).active().isEmpty, "zrušení platí i po novém spuštění")
+    }
+
+    @Test func linkExpires() async throws {
+        defer { clean() }
+        let store = ShareStore(root: root), share = try await share(store, lifetime: 0.6)
+        try await running(store) { base in
+            let url = base.appending(path: "s/\(share.token)")
+            #expect(try await fetch(url).1.statusCode == 200)
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(try await fetch(url).1.statusCode == 404)
+        }
+        await store.removeExpired()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
+    @Test func tokensAreLongAndUnique() throws {
+        let tokens = try (0..<500).map { _ in try ShareStore.makeToken() }
+        #expect(Set(tokens).count == 500)
+        #expect(tokens.allSatisfy { $0.count == 32 && $0.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 45 || $0 == 95 } })
+    }
+
+    @Test func commentsAreEscapedAndLimited() async throws {
+        defer { clean() }
+        let store = ShareStore(root: root), share = try await share(store, title: "<script>alert(1)</script>")
+        let form = ["Content-Type": "application/x-www-form-urlencoded"]
+        try await running(store) { base in
+            let url = base.appending(path: "s/\(share.token)"), post = url.appending(path: "komentar")
+            let attack = "%3Cimg+src%3Dx+onerror%3Dalert(1)%3E%22%27%26%E2%80%AEobr%C3%A1cen%C4%9B"
+            let added = try await fetch(post, method: "POST", headers: form, body: "jmeno=%3Cb%3EEva&text=\(attack)")
+            #expect(added.1.statusCode == 303 && added.1.value(forHTTPHeaderField: "Location") == "/s/\(share.token)#komentare")
+            let page = String(decoding: try await fetch(url).0, as: UTF8.self)
+            #expect(page.contains("&lt;b&gt;Eva") && page.contains("&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;obráceně"))
+            #expect(!page.contains("<script") && !page.contains("<img src=x"))
+            #expect(try await fetch(post, method: "POST", headers: form.merging(["Origin": "http://cizi.example"]) { $1 }, body: "text=a").1.statusCode == 403)
+            #expect(try await fetch(post, method: "POST", headers: form.merging(["Origin": "null"]) { $1 }, body: "text=a").1.statusCode == 403)
+            let own = "http://127.0.0.1:\(base.port!)"
+            #expect(try await fetch(post, method: "POST", headers: form.merging(["Origin": own]) { $1 }, body: "text=vlastn%C3%AD").1.statusCode == 303)
+            #expect(try await fetch(post, method: "POST", headers: ["Content-Type": "application/json"], body: "{}").1.statusCode == 400)
+            #expect(try await fetch(post, method: "POST", headers: form, body: "text=" + String(repeating: "a", count: 9000)).1.statusCode == 413)
+            _ = try await fetch(post, method: "POST", headers: form, body: "text=" + String(repeating: "b", count: 3000))
+            for _ in 0..<12 { _ = try await fetch(post, method: "POST", headers: form, body: "text=dal%C5%A1%C3%AD") }
+            let comments = await store.active()[0].comments
+            #expect(comments.count == 10 && comments[2].text.count == 1000 && comments[2].author == "Host")
+            #expect(try await fetch(post).1.statusCode == 405)
+        }
+        let closed = try await self.share(store, comments: false)
+        #expect(try await store.comment(on: closed.token, author: "", text: "a") == .notAllowed)
+    }
+
+    @Test func rangesAndHeaders() async throws {
+        defer { clean() }
+        let content = Data((0..<700_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let store = ShareStore(root: root), share = try await share(store, content: content, kind: .mp4)
+        try await running(store) { base in
+            let url = base.appending(path: "s/\(share.token)/obsah")
+            #expect(try await fetch(url).0 == content)
+            let part = try await fetch(url, headers: ["Range": "bytes=100-299"])
+            #expect(part.1.statusCode == 206 && part.0 == content[100..<300] && part.1.value(forHTTPHeaderField: "Content-Range") == "bytes 100-299/700000")
+            #expect(try await fetch(url, headers: ["Range": "bytes=-5"]).0 == content.suffix(5))
+            #expect(try await fetch(url, headers: ["Range": "bytes=700000-"]).1.statusCode == 416)
+            let page = try await fetch(url.deletingLastPathComponent()).1
+            #expect(page.value(forHTTPHeaderField: "Content-Security-Policy")?.contains("default-src 'none'") == true)
+            #expect(page.value(forHTTPHeaderField: "Referrer-Policy") == "same-origin" && page.value(forHTTPHeaderField: "Cache-Control") == "no-store")
+            for path in ["", "s", "s/", "s/../../etc/passwd", "s/\(share.token)/share.json", "s/\(share.token)/obsah/", "s/%2e%2e"] {
+                #expect(try await fetch(URL(string: "\(base)/\(path)")!).1.statusCode == 404, "\(path)")
+            }
+        }
+    }
+
+    @Test func requestParserRejectsTricks() {
+        func parse(_ text: String) -> Request.Parsed { Request.parse(Data(text.utf8)) }
+        #expect(parse("GET / HTTP/1.1\r\nHost: a") == .partial)
+        #expect(parse("DELETE / HTTP/1.1\r\n\r\n") == .invalid(405))
+        #expect(parse("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n") == .invalid(400))
+        #expect(parse("POST / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab") == .invalid(400))
+        #expect(parse("POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n") == .invalid(400))
+        #expect(parse("POST / HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n") == .invalid(400))
+        #expect(parse("GET http://a/ HTTP/1.1\r\n\r\n") == .invalid(400))
+        #expect(Request.parse(Data(repeating: 65, count: 20_000)) == .invalid(431))
+        #expect(Request.range("bytes=0-18446744073709551615", size: 10) == 0..<10 && Request.range("bytes=5-4", size: 10) == nil && Request.range("bytes=0-1,3-4", size: 10) == nil)
+        #expect(Request.form(Data("a=%ZZ".utf8)) == nil)
+    }
+
+    @Test func onlyLocalAddressesAreServed() {
+        for local in ["192.168.1.5", "10.0.0.1", "172.20.1.1", "127.0.0.1", "169.254.3.3", "::1", "fe80::1", "fd00::1", "::ffff:192.168.1.5"] { #expect(ShareServer.isLocal(NWEndpoint.Host(local)), "\(local)") }
+        for remote in ["8.8.8.8", "172.32.0.1", "192.169.0.1", "2001:db8::1", "::ffff:8.8.8.8", "100.64.0.1"] { #expect(!ShareServer.isLocal(NWEndpoint.Host(remote)), "\(remote)") }
+    }
+}
+
+/// Uložení na jiný disk: ZABER_DISK=<složka na jiném disku>
+@Test(.enabled(if: ProcessInfo.processInfo.environment["ZABER_DISK"] != nil)) func exportsToAnotherDisk() async throws {
+    let url = URL(filePath: ProcessInfo.processInfo.environment["ZABER_DISK"]!).appending(path: "zkouska.gif")
+    let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    // Podruhé soubor nahradí.
+    for _ in 0..<2 {
+        try await MovieExport.write(project: MovieProject(duration: 0.4), source: .still(ctx.makeImage()!), format: .gif, maxSide: 200, to: url)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
+}

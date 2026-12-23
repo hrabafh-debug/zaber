@@ -1,0 +1,8 @@
+.build/
+.build-app/
+build/
+.DS_Store
+dist/
+video/*
+!video/Zaber-video.mp4
+!video/Zaber-video-instagram.mp4

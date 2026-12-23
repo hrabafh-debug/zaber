@@ -1,0 +1,211 @@
+import AppKit
+import WebKit
+import ZaberCore
+
+enum WebCaptureError: LocalizedError {
+    case address, timeout, notPage, load(String), snapshot
+
+    var errorDescription: String? {
+        switch self {
+        case .address: "Tohle není adresa webu. Zadejte ji třeba ve tvaru example.com."
+        case .timeout: "Stránka se nenačetla do 30 sekund. Zkontrolujte připojení a zkuste to znovu."
+        case .notPage: "Na adrese není webová stránka, ale soubor ke stažení."
+        case .load(let reason): "Stránku se nepodařilo načíst: \(reason)"
+        case .snapshot: "Stránku se nepodařilo vyfotit. Zkuste to znovu nebo vypněte celou stránku."
+        }
+    }
+}
+
+struct WebOptions: Hashable {
+    var width = 1440
+    var wholePage = true
+    var dark = false
+
+    /// Běžná výška okna k dané šířce.
+    var height: Int { width < 500 ? 844 : width < 1000 ? 1024 : 900 }
+}
+
+struct WebShot {
+    let image: CGImage
+    let title: String
+    let scale: Double
+    /// Stránka byla delší, než kolik se dá uložit.
+    let isCut: Bool
+}
+
+/// Načte stránku v neviditelném okně a vyfotí ji. Nic si nepamatuje, cookies ani historii.
+final class WebCapture: NSObject, WKNavigationDelegate {
+    private let options: WebOptions
+    private let window: NSWindow
+    private let web: WKWebView
+    private var loading: CheckedContinuation<Void, any Error>?
+    static let maximumHeight: CGFloat = 16_000
+
+    init(options: WebOptions) {
+        self.options = options
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        // Okno není vidět, časovače stránky by jinak systém zpomalil.
+        configuration.preferences.inactiveSchedulingPolicy = .none
+        let frame = CGRect(x: 0, y: 0, width: options.width, height: options.height)
+        web = WKWebView(frame: frame, configuration: configuration)
+        if options.width < 500 {
+            web.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        }
+        window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        super.init()
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: options.dark ? .darkAqua : .aqua)
+        window.contentView = web
+        window.ignoresMouseEvents = true
+        // Mimo obrazovku, ale otevřené; zavřenému oknu by stránka přestala kreslit.
+        window.setFrameOrigin(CGPoint(x: -30_000, y: -30_000))
+        window.orderBack(nil)
+        web.navigationDelegate = self
+    }
+
+    /// Doplní https a odmítne všechno kromě webu.
+    static func url(from text: String) throws -> URL {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { throw WebCaptureError.address }
+        let hasScheme = trimmed.range(of: "^[a-zA-Z][a-zA-Z0-9+.-]*://", options: .regularExpression) != nil
+        guard let url = URL(string: hasScheme ? trimmed : "https://\(trimmed)"), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host(), url.user() == nil, host.contains(".") || host == "localhost" || host.contains(":") else { throw WebCaptureError.address }
+        return url
+    }
+
+    func capture(_ url: URL) async throws -> WebShot { try await capture { $0.load(URLRequest(url: url, timeoutInterval: 30)) } }
+
+    func capture(_ load: (WKWebView) -> Void) async throws -> WebShot {
+        defer { web.navigationDelegate = nil; web.stopLoading(); window.orderOut(nil) }
+        let timeout = Task { [weak self] in
+            try await Task.sleep(for: .seconds(30))
+            self?.finish(.failure(WebCaptureError.timeout))
+        }
+        defer { timeout.cancel() }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                loading = continuation
+                load(web)
+            }
+        } onCancel: { Task { @MainActor [weak self] in self?.finish(.failure(CancellationError())) } }
+        try await settle()
+        return try await shoot()
+    }
+
+    private func finish(_ result: Result<Void, any Error>) {
+        loading?.resume(with: result)
+        loading = nil
+    }
+
+    // MARK: Načítání
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(.success(())) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { fail(error) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { fail(error) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(.failure(WebCaptureError.snapshot)) }
+
+    private func fail(_ error: any Error) {
+        // Přesměrování zruší předchozí načítání, nové ale pokračuje.
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        if (error as NSError).domain == "WebKitErrorDomain", (error as NSError).code == 102 { return finish(.failure(WebCaptureError.notPage)) }
+        finish(.failure(WebCaptureError.load(error.localizedDescription)))
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        ["http", "https", "about", "data", "blob"].contains(action.request.url?.scheme?.lowercased() ?? "") ? .allow : .cancel
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        if response.canShowMIMEType { return .allow }
+        if response.isForMainFrame { finish(.failure(WebCaptureError.notPage)) }
+        return .cancel
+    }
+
+    @discardableResult
+    private func run(_ script: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
+        // Vlastní prostředí, do kterého skripty stránky nevidí.
+        try await web.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .defaultClient)
+    }
+
+    /// Počká na písma a obrázky. Projede stránku, aby se načetly i ty, které čekají na rolování.
+    private func settle() async throws {
+        // Časovače ve skryté stránce systém zpomaluje, čeká se proto tady.
+        let limit = ContinuousClock.now + .seconds(8)
+        if options.wholePage {
+            var y = 0.0
+            while ContinuousClock.now < limit {
+                let height = try await run("scrollTo(0, y); return document.documentElement.scrollHeight", ["y": y]) as? Double ?? 0
+                try await Task.sleep(for: .milliseconds(50))
+                y += Double(options.height) * 0.8
+                if y >= min(height, Double(Self.maximumHeight)) { break }
+            }
+            try await run("scrollTo(0, 0)")
+        }
+        while ContinuousClock.now < limit {
+            let ready = try await run("return document.fonts.status === 'loaded' && [...document.images].every(i => i.complete || i.getBoundingClientRect().width === 0)") as? Bool
+            if ready == true { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
+    // MARK: Focení
+
+    private func shoot() async throws -> WebShot {
+        let title = (web.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let view = CGFloat(options.height)
+        guard options.wholePage else { return WebShot(image: try await tile(), title: title, scale: 2, isCut: false) }
+
+        // Pevné prvky patří na stránku jednou: horní na začátek, spodní na konec.
+        try await run("""
+            const style = document.createElement('style');
+            style.textContent = '*{scroll-behavior:auto!important;scroll-snap-type:none!important}::-webkit-scrollbar{display:none!important}';
+            document.documentElement.append(style);
+            for (const e of document.querySelectorAll('body *')) {
+                const s = getComputedStyle(e);
+                if (s.position === 'sticky') { e.style.setProperty('position', 'relative', 'important'); for (const p of ['top','bottom']) e.style.setProperty(p, 'auto', 'important'); }
+                else if (s.position === 'fixed') {
+                    const r = e.getBoundingClientRect();
+                    e.setAttribute('data-zaber', r.top + r.height / 2 > innerHeight / 2 && r.height < innerHeight * 0.9 ? 'bottom' : 'top');
+                }
+            }
+            """)
+        let measured = try await run("return Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)") as? Double ?? Double(view)
+        let total = min(CGFloat(measured), Self.maximumHeight)
+        guard let ctx = CGContext(data: nil, width: options.width * 2, height: Int(total * 2), bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw WebCaptureError.snapshot }
+        var top: CGFloat = 0
+        while top < total {
+            // Poslední díl se zarovná ke konci stránky a překryje předchozí.
+            let y = max(0, min(top, total - view)), isFirst = top == 0, isLast = top + view >= total
+            try await run("""
+                for (const e of document.querySelectorAll('[data-zaber]')) e.style.setProperty('visibility', (e.dataset.zaber === 'top' ? first : last) ? '' : 'hidden', 'important');
+                scrollTo(0, y);
+                """, ["first": isFirst, "last": isLast, "y": Double(y)])
+            try await Task.sleep(for: .milliseconds(60))
+            let actual = try await run("return scrollY") as? Double ?? Double(y)
+            let image = try await tile()
+            // Nejdřív se dokreslí spodek; horní část předchozího dílu má přednost kvůli hlavičce.
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: 0, y: 0, width: CGFloat(options.width * 2), height: (total - top) * 2))
+            ctx.draw(image, in: CGRect(x: 0, y: (total - CGFloat(actual) - view) * 2, width: CGFloat(options.width * 2), height: view * 2))
+            ctx.restoreGState()
+            top += view
+        }
+        guard let image = ctx.makeImage() else { throw WebCaptureError.snapshot }
+        return WebShot(image: image, title: title, scale: 2, isCut: CGFloat(measured) > total)
+    }
+
+    /// Viditelná část v dvojnásobném rozlišení bez ohledu na to, jaký displej je připojený.
+    private func tile() async throws -> CGImage {
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = web.bounds
+        configuration.snapshotWidth = NSNumber(value: Double(options.width) * 2 / window.backingScaleFactor)
+        configuration.afterScreenUpdates = true
+        guard let image = try? await web.takeSnapshot(configuration: configuration),
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { throw WebCaptureError.snapshot }
+        return cg
+    }
+}
