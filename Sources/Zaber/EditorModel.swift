@@ -65,6 +65,8 @@ final class EditorModel {
     var color: RGBA { tool == .highlight ? highlightColor : inkColor }
     private(set) var thickness = 1
     private(set) var justCopied = false
+    /// Přiblížení plátna pro popisek, 1 = skutečná velikost. Nastavuje ho plátno.
+    var magnification: CGFloat = 1
 
     @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored var reportError: (String, any Error) -> Void = { _, _ in }

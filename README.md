@@ -11,7 +11,7 @@ Celé video: [na šířku](video/Zaber-video.mp4), [na výšku](video/Zaber-vide
 
 **Nahrávání.** Nahraje část obrazovky, okno nebo celou obrazovku i se zvukem Macu. Podle kliknutí navrhne přiblížení, plynule mezi nimi přejíždí a doplní zvuk kliknutí. Všechno jde potom upravit na časové ose. Uloží MP4 nebo GIF.
 
-**Snímky.** Vyfotí výřez, okno, obrazovku i dlouhou stránku s posouváním. V editoru jsou šipky, text, čísla kroků, zvýraznění, rozostření, ořez a barevná pozadí.
+**Snímky.** Vyfotí výřez, okno, obrazovku i dlouhou stránku s posouváním. V editoru jsou šipky, text, čísla kroků, zvýraznění, rozostření, ořez a barevná pozadí. Snímek jde přiblížit gestem, tlačítky nebo ⌘+ a ⌘−.
 
 **Web.** Zadáte adresu a stránka se vyfotí celá, v šířce počítače, tabletu nebo telefonu.
 

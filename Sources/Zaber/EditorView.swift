@@ -14,6 +14,7 @@ struct EditorView: View {
         HStack(spacing: 0) {
             tools
             CanvasHost(canvas: canvas)
+                .overlay(alignment: .bottom) { zoomControls.padding(.bottom, 14) }
             inspector
         }
         .foregroundStyle(.white)
@@ -54,6 +55,34 @@ struct EditorView: View {
         .fixedSize(horizontal: true, vertical: false)
         .glass(16)
         .padding([.leading, .bottom], 14).padding(.top, 6)
+    }
+
+    private var zoomControls: some View {
+        HStack(spacing: 2) {
+            zoomButton("Oddálit", symbol: "minus", help: "Oddálit (⌘−)") { canvas.zoomOut() }
+            Menu {
+                Button("Celý snímek") { canvas.zoomToFit() }
+                Button("Na šířku") { canvas.zoomToWidth() }
+                Button("Skutečná velikost") { canvas.zoomToActualSize() }
+            } label: {
+                Text("\(Int((model.magnification * 100).rounded())) %").font(.callout).monospacedDigit()
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .frame(width: 58, height: 28)
+            .help("Zvolit přiblížení").accessibilityLabel("Přiblížení")
+            zoomButton("Přiblížit", symbol: "plus", help: "Přiblížit (⌘+)") { canvas.zoomIn() }
+        }
+        .padding(3)
+        // Pod ovládáním může být světlý snímek, samotné sklo by nebylo čitelné.
+        .background(Mood.color(0x1B0B45).opacity(0.88), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .glass(11)
+    }
+
+    private func zoomButton(_ title: String, symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 32, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help).accessibilityLabel(title)
     }
 
     private var inspector: some View {

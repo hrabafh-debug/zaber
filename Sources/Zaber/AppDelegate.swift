@@ -402,6 +402,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             $0.addItem(withTitle: "Smazat", action: #selector(NSText.delete), keyEquivalent: "")
             $0.addItem(withTitle: "Vybrat vše", action: #selector(NSText.selectAll), keyEquivalent: "a")
         }
+        add("Zobrazení") { menu in
+            menu.addItem(withTitle: "Přiblížit", action: #selector(EditorWindow.zoomIn), keyEquivalent: "+")
+            // Na anglické klávesnici je plus až se Shiftem, ⌘= proto dělá totéž.
+            let plain = menu.addItem(withTitle: "Přiblížit", action: #selector(EditorWindow.zoomIn), keyEquivalent: "=")
+            plain.isHidden = true
+            plain.allowsKeyEquivalentWhenHidden = true
+            menu.addItem(withTitle: "Oddálit", action: #selector(EditorWindow.zoomOut), keyEquivalent: "-")
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Celý snímek", action: #selector(EditorWindow.zoomToFit), keyEquivalent: "9")
+            menu.addItem(withTitle: "Na šířku", action: #selector(EditorWindow.zoomToWidth), keyEquivalent: "")
+            menu.addItem(withTitle: "Skutečná velikost", action: #selector(EditorWindow.zoomToActualSize), keyEquivalent: "")
+        }
         add("Okno") { menu in
             menu.addItem(withTitle: "Knihovna", action: #selector(showLibrary), keyEquivalent: "0").target = self
             menu.addItem(withTitle: "Minimalizovat", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")

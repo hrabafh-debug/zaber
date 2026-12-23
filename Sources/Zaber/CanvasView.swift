@@ -11,6 +11,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case move(UUID, last: CGPoint)
         case handle(UUID, isStart: Bool)
         case crop(from: CGPoint, to: CGPoint)
+        /// Posouvání přiblíženého snímku; poslední místo myši v souřadnicích plátna.
+        case pan(last: CGPoint)
     }
 
     private var drag: Drag?
@@ -20,10 +22,17 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     /// Text, který se právě píše; do dokumentu se zapíše až po potvrzení.
     private var editing: (item: Annotation, isNew: Bool)?
     static let margin: CGFloat = 36
+    /// Dole je místo pro ovládání přiblížení.
+    static let bottomMargin: CGFloat = 60
+    static let maxZoom: CGFloat = 8
+    /// Ručně zvolené přiblížení a poloha. Bez něj je vidět celý snímek.
+    private var viewport: (zoom: CGFloat, origin: CGPoint)?
 
     init(model: EditorModel) {
         self.model = model
         super.init(frame: .zero)
+        // Přiblížený snímek nesmí přetéct přes panely po stranách.
+        clipsToBounds = true
         model.onChange = { [weak self] in self?.needsDisplay = true; self?.window?.invalidateCursorRects(for: self!) }
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
@@ -38,15 +47,104 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     // MARK: Souřadnice
 
     /// Kolik bodů okna připadá na pixel výsledku.
-    var zoom: CGFloat {
+    var zoom: CGFloat { max(fitZoom, viewport?.zoom ?? 0) }
+
+    /// Přiblížení, při kterém je vidět celý snímek.
+    private var fitZoom: CGFloat {
         let canvas = model.layout.canvas
-        let fit = min((bounds.width - 2 * Self.margin) / canvas.width, (bounds.height - 2 * Self.margin) / canvas.height)
+        let fit = min((bounds.width - 2 * Self.margin) / canvas.width, (bounds.height - Self.margin - Self.bottomMargin) / canvas.height)
         return min(1, max(0.01, fit))
     }
 
     var origin: CGPoint {
-        let canvas = model.layout.canvas
-        return CGPoint(x: ((bounds.width - canvas.width * zoom) / 2).rounded(), y: ((bounds.height - canvas.height * zoom) / 2).rounded())
+        let canvas = model.layout.canvas, zoom = zoom
+        return CGPoint(
+            x: Self.position(viewport?.origin.x, content: canvas.width * zoom, view: bounds.width, before: Self.margin, after: Self.margin),
+            y: Self.position(viewport?.origin.y, content: canvas.height * zoom, view: bounds.height, before: Self.margin, after: Self.bottomMargin)
+        )
+    }
+
+    /// Co se vejde, je uprostřed; co se nevejde, jde posouvat jen po okraje.
+    private static func position(_ wanted: CGFloat?, content: CGFloat, view: CGFloat, before: CGFloat, after: CGFloat) -> CGFloat {
+        let free = view - before - after - content
+        guard free < 0, let wanted else { return (before + free / 2).rounded() }
+        return min(before, max(before + free, wanted))
+    }
+
+    // MARK: Přiblížení a posun
+
+    var isZoomed: Bool { viewport != nil }
+
+    /// Změní přiblížení tak, aby místo pod kotvou zůstalo na místě. Bez kotvy platí střed plátna.
+    func setZoom(_ value: CGFloat, anchor: CGPoint? = nil) {
+        let anchor = anchor ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let old = (zoom: zoom, origin: origin)
+        let next = min(Self.maxZoom, value)
+        if next <= fitZoom {
+            viewport = nil
+        } else {
+            let ratio = next / old.zoom
+            viewport = (next, CGPoint(x: anchor.x - (anchor.x - old.origin.x) * ratio, y: anchor.y - (anchor.y - old.origin.y) * ratio))
+            let limited = origin
+            viewport?.origin = limited
+        }
+        viewportChanged()
+    }
+
+    func zoomIn() { setZoom(zoom * 1.5) }
+    func zoomOut() { setZoom(zoom / 1.5) }
+    func zoomToFit() { viewport = nil; viewportChanged() }
+    /// Skutečná velikost: snímek je stejně velký, jako byl na obrazovce.
+    func zoomToActualSize() { setZoom(1 / model.item.scale) }
+
+    /// Přiblížení na šířku plátna, hlavně pro dlouhé stránky. Z celého snímku začne nahoře.
+    func zoomToWidth(anchor: CGPoint? = nil) {
+        let top = CGPoint(x: bounds.midX, y: origin.y)
+        setZoom(min(1, (bounds.width - 2 * Self.margin) / model.layout.canvas.width), anchor: anchor ?? (isZoomed ? nil : top))
+    }
+
+    func pan(by delta: CGSize) {
+        guard isZoomed else { return }
+        let from = origin
+        viewport?.origin = CGPoint(x: from.x + delta.width, y: from.y + delta.height)
+        // Uložit až omezenou polohu, jinak by se za okrajem hromadil neviditelný posun.
+        let limited = origin
+        viewport?.origin = limited
+        viewportChanged()
+    }
+
+    private func viewportChanged() {
+        layoutField()
+        needsDisplay = true
+        reportZoom()
+    }
+
+    private func reportZoom() {
+        let value = zoom * model.item.scale
+        if model.magnification != value { model.magnification = value }
+    }
+
+    override func magnify(with event: NSEvent) {
+        setZoom(zoom * max(0.1, 1 + event.magnification), anchor: convert(event.locationInWindow, from: nil))
+    }
+
+    /// Dvojité klepnutí dvěma prsty přepíná celý snímek a přiblížení.
+    override func smartMagnify(with event: NSEvent) {
+        let anchor = convert(event.locationInWindow, from: nil)
+        if isZoomed { return zoomToFit() }
+        zoomToWidth(anchor: anchor)
+        if !isZoomed { setZoom(zoom * 2, anchor: anchor) }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
+        if event.modifierFlags.contains(.command) {
+            // Dojezd po švihnutí by přibližoval dál i po zvednutí prstů.
+            guard event.momentumPhase.isEmpty else { return }
+            setZoom(zoom * exp(event.scrollingDeltaY * unit * 0.01), anchor: convert(event.locationInWindow, from: nil))
+        } else {
+            pan(by: CGSize(width: event.scrollingDeltaX * unit, height: event.scrollingDeltaY * unit))
+        }
     }
 
     func imagePoint(_ point: CGPoint) -> CGPoint {
@@ -117,6 +215,8 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         layoutField()
+        // Velikost se mění uprostřed rozvržení SwiftUI, popisek se proto obnoví až po něm.
+        Task { [weak self] in self?.reportZoom() }
     }
 
     // MARK: Myš
@@ -144,6 +244,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             if let hit {
                 model.beginDrag()
                 drag = .move(hit.id, last: point)
+            } else if isZoomed {
+                drag = .pan(last: location)
+                NSCursor.closedHand.set()
             }
         case .text:
             // Klik mimo rozepsaný text ho jen potvrdí.
@@ -177,6 +280,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case .crop(let from, _):
             drag = .crop(from: from, to: point)
             needsDisplay = true
+        case .pan(let last):
+            let location = convert(event.locationInWindow, from: nil)
+            pan(by: CGSize(width: location.x - last.x, height: location.y - last.y))
+            drag = .pan(last: location)
         case nil:
             break
         }
@@ -197,6 +304,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
             guard !area.isNull, area.width * zoom >= 8, area.height * zoom >= 8 else { return }
             model.change { $0.crop = area.integral }
             model.tool = .select
+            zoomToFit()
+        case .pan:
+            NSCursor.arrow.set()
         case nil:
             break
         }
@@ -254,7 +364,12 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func nudge(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
-        guard let id = model.selection else { return false }
+        guard let id = model.selection else {
+            // Bez výběru šipky posouvají přiblížený snímek.
+            guard isZoomed else { return false }
+            pan(by: CGSize(width: -dx * 40, height: -dy * 40))
+            return true
+        }
         model.change(coalescing: "posun-\(id)") { document in
             guard let index = document.annotations.firstIndex(where: { $0.id == id }) else { return }
             document.annotations[index].move(by: CGSize(width: dx, height: dy))

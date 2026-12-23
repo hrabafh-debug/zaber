@@ -98,6 +98,12 @@ final class EditorWindow: NSWindow {
 
     @objc func delete(_ sender: Any?) { model.deleteSelected() }
 
+    @objc func zoomIn(_ sender: Any?) { canvas.zoomIn() }
+    @objc func zoomOut(_ sender: Any?) { canvas.zoomOut() }
+    @objc func zoomToFit(_ sender: Any?) { canvas.zoomToFit() }
+    @objc func zoomToWidth(_ sender: Any?) { canvas.zoomToWidth() }
+    @objc func zoomToActualSize(_ sender: Any?) { canvas.zoomToActualSize() }
+
     @objc func saveDocumentAs(_ sender: Any?) {
         canvas.commitText()
         let panel = NSSavePanel()

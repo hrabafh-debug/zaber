@@ -255,6 +255,56 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         #expect(!editor.validateMenuItem(NSMenuItem(title: "", action: #selector(EditorWindow.undo), keyEquivalent: "")))
     }
 
+    @Test func longImageZoomsPansAndKeepsCoordinates() async throws {
+        let fixture = Fixture(); defer { fixture.clean() }
+        let window = try await fixture.editor(sampleImage(1440, 9900)), canvas = window.canvas, model = window.model
+        let fit = canvas.zoom
+        #expect(fit < 0.1 && !canvas.isZoomed)
+
+        // Místo pod kotvou se při přiblížení nehne.
+        let anchor = CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY), under = canvas.imagePoint(anchor)
+        canvas.setZoom(1, anchor: anchor)
+        #expect(canvas.zoom == 1 && near(canvas.imagePoint(anchor), under))
+
+        // Posun končí na okraji a zpátky reaguje hned.
+        canvas.pan(by: CGSize(width: 0, height: 100_000))
+        #expect(canvas.origin.y == CanvasView.margin)
+        canvas.pan(by: CGSize(width: 0, height: -50))
+        #expect(canvas.origin.y == CanvasView.margin - 50)
+        canvas.pan(by: CGSize(width: 0, height: -100_000))
+        #expect(abs(canvas.viewPoint(CGPoint(x: 0, y: 9900)).y - (canvas.bounds.height - CanvasView.bottomMargin)) < 0.01)
+
+        // Značky sedí i v přiblíženém a posunutém snímku.
+        model.tool = .rectangle
+        window.drag(CGPoint(x: 700, y: 9500), CGPoint(x: 900, y: 9700))
+        #expect(near(model.document.annotations[0].start, CGPoint(x: 700, y: 9500)))
+
+        // Tažení prázdného místa posouvá, nic nekreslí.
+        model.tool = .select
+        let before = canvas.origin
+        window.mouse(.leftMouseDown, CGPoint(x: 600, y: 9300)); window.mouse(.leftMouseDragged, CGPoint(x: 600, y: 9400)); window.mouse(.leftMouseUp, CGPoint(x: 600, y: 9400))
+        #expect(canvas.origin.y == before.y + 100 && model.document.annotations.count == 1)
+
+        // Kolečko posouvá, s ⌘ přibližuje.
+        func wheel(_ dy: Int32, flags: CGEventFlags = []) throws {
+            let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0))
+            event.flags = flags
+            canvas.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
+        }
+        let scrolled = canvas.origin.y, zoomed = canvas.zoom
+        try wheel(30)
+        #expect(canvas.origin.y == scrolled + 30 && canvas.zoom == zoomed)
+        try wheel(30, flags: .maskCommand)
+        #expect(canvas.zoom > zoomed)
+
+        canvas.setZoom(100)
+        #expect(canvas.zoom == CanvasView.maxZoom)
+        canvas.setZoom(0.001)
+        #expect(canvas.zoom == fit && !canvas.isZoomed)
+        canvas.zoomToWidth()
+        #expect(canvas.isZoomed && canvas.origin.y == CanvasView.margin)
+    }
+
     @Test func selectionPixelsMatchRetina() {
         let rect = SelectionView.pixels(CGRect(x: 10.5, y: 20, width: 100, height: 50), viewSize: CGSize(width: 600, height: 400), image: sampleImage(1200, 800))
         #expect(rect == CGRect(x: 21, y: 40, width: 200, height: 100))
@@ -391,6 +441,18 @@ func picture(of window: NSWindow) throws -> NSBitmapImageRep {
         try await shoot(window, "editor", size: CGSize(width: 1120, height: 740))
         try await shoot(window, "editor-maly", size: CGSize(width: 680, height: 480))
         window.close()
+
+        let long = try await fixture.editor(sampleImage(2880, 19826))
+        try await shoot(long, "editor-dlouhy", size: CGSize(width: 1120, height: 740))
+        long.canvas.zoomToWidth()
+        try await shoot(long, "editor-dlouhy-sirka", size: CGSize(width: 1120, height: 740))
+        long.canvas.setZoom(1)
+        let start = ContinuousClock.now
+        let bitmap = try #require(long.canvas.bitmapImageRepForCachingDisplay(in: long.canvas.bounds))
+        for _ in 0..<10 { long.canvas.pan(by: CGSize(width: 0, height: -40)); long.canvas.cacheDisplay(in: long.canvas.bounds, to: bitmap) }
+        print("POSUN DLOUHÉHO:", (ContinuousClock.now - start) / 10)
+        try await shoot(long, "editor-dlouhy-detail", size: CGSize(width: 1120, height: 740))
+        long.close()
     }
 
     /// Podklady ikony: iconutil -c icns <složka>/Zaber.iconset -o Support/Zaber.icns
