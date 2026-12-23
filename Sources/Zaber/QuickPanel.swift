@@ -5,7 +5,7 @@ import ZaberCore
 /// Náhledy právě pořízených snímků v rohu obrazovky.
 final class QuickPanels {
     private let model: AppModel
-    private var panels: [(id: UUID, panel: NSPanel, timer: Task<Void, Never>?)] = []
+    private var panels: [(id: UUID, panel: NSPanel, screen: CGDirectDisplayID, timer: Task<Void, Never>?)] = []
     static let lifetime: Duration = .seconds(8)
     private static let limit = 4
 
@@ -26,8 +26,8 @@ final class QuickPanels {
         let view = HoverHost(rootView: QuickCard(model: model, id: item.id) { [weak self] in self?.close(item.id) })
         view.onHover = { [weak self] inside in inside ? self?.pause(item.id) : self?.startTimer(item.id) }
         panel.contentView = view
-        panels.append((item.id, panel, nil))
-        layout(on: screen)
+        panels.append((item.id, panel, screen.displayID, nil))
+        layout()
         panel.orderFrontRegardless()
         startTimer(item.id)
     }
@@ -37,7 +37,7 @@ final class QuickPanels {
         let entry = panels.remove(at: index)
         entry.timer?.cancel()
         entry.panel.orderOut(nil)
-        if let screen = entry.panel.screen ?? NSScreen.main { layout(on: screen) }
+        layout()
     }
 
     private func pause(_ id: UUID) {
@@ -55,9 +55,13 @@ final class QuickPanels {
         }
     }
 
-    private func layout(on screen: NSScreen) {
-        let area = screen.visibleFrame
-        for (index, entry) in panels.reversed().enumerated() {
+    /// Každý náhled zůstává na obrazovce, kde vznikl; z odpojené se přesune na hlavní.
+    private func layout() {
+        var counts: [CGDirectDisplayID: Int] = [:]
+        for entry in panels.reversed() {
+            guard let screen = NSScreen.screens.first(where: { $0.displayID == entry.screen }) ?? NSScreen.main else { continue }
+            let area = screen.visibleFrame, index = counts[screen.displayID, default: 0]
+            counts[screen.displayID] = index + 1
             entry.panel.setFrameOrigin(CGPoint(x: area.minX + 20, y: area.minY + 20 + CGFloat(index) * (entry.panel.frame.height + 12)))
         }
     }

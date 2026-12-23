@@ -8,7 +8,7 @@ final class MovieModel {
     enum Selection: Hashable { case segment(Int), zoom(UUID), title(UUID) }
 
     private(set) var item: ShotItem
-    let source: MovieSource
+    private(set) var source: MovieSource
     private(set) var project: MovieProject
     var selection: Selection?
     private(set) var time = 0.0
@@ -37,6 +37,9 @@ final class MovieModel {
     @ObservationIgnored private var exporting: Task<Void, Never>?
     @ObservationIgnored private var seeking: Double?
     @ObservationIgnored private var isSeeking = false
+    @ObservationIgnored private var isDragging = false
+    /// Přehrávač teprve hledá místo, odkud má hrát; jeho čas zatím neplatí.
+    @ObservationIgnored private var isStarting = false
 
     /// Co mění samotné stopy; ostatní úpravy jen překreslí snímek.
     private struct Structure: Equatable {
@@ -50,7 +53,7 @@ final class MovieModel {
         player.actionAtItemEnd = .pause
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
-                guard let self, self.isPlaying else { return }
+                guard let self, self.isPlaying, !self.isStarting else { return }
                 self.time = min(time.seconds, self.project.duration)
                 if self.time >= self.project.duration - 0.02 { self.pause() }
             }
@@ -73,14 +76,15 @@ final class MovieModel {
         body(&next)
         guard next != project else { return }
         let now = Date()
-        if let key, let last = lastCoalescing, last.key == key, now.timeIntervalSince(last.time) < 1 {} else { undoStack.append(project) }
+        if let key, let last = lastCoalescing, last.key == key, isDragging || now.timeIntervalSince(last.time) < 1 {} else { undoStack.append(project) }
         lastCoalescing = key.map { ($0, now) }
         redoStack = []
         apply(next)
     }
 
     /// Tažení na ose je jeden krok bez ohledu na délku.
-    func endDrag() { lastCoalescing = nil }
+    func beginDrag() { lastCoalescing = nil; isDragging = true }
+    func endDrag() { lastCoalescing = nil; isDragging = false }
 
     func undo() {
         guard let previous = undoStack.popLast() else { return }
@@ -179,9 +183,12 @@ final class MovieModel {
 
     func play() {
         if time >= project.duration - 0.05 { time = 0 }
-        isPlaying = true
+        isPlaying = true; isStarting = true
         player.seek(to: MovieAssembly.time(time), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor in if self?.isPlaying == true { self?.player.play() } }
+            Task { @MainActor in
+                self?.isStarting = false
+                if self?.isPlaying == true { self?.player.play() }
+            }
         }
     }
 
@@ -226,9 +233,10 @@ final class MovieModel {
                         let new = AVPlayerItem(asset: assembly.composition)
                         new.videoComposition = assembly.videoComposition
                         new.audioMix = assembly.audioMix
+                        player.pause()
                         player.replaceCurrentItem(with: new)
                         builtStructure = structure
-                        if isPlaying { player.play() }
+                        if isPlaying { play() }
                     }
                     if !isPlaying { seek(time) }
                 } catch {
@@ -236,6 +244,13 @@ final class MovieModel {
                 }
             }
         }
+    }
+
+    /// Snímek se mezitím upravil; staré rozostření by ve videu prozradilo skrytý obsah.
+    func replace(_ source: MovieSource) {
+        self.source = source
+        build()
+        Task { await loadFrames() }
     }
 
     func waitForBuild() async { await building?.value }

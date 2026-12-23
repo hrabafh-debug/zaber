@@ -3,12 +3,13 @@ import WebKit
 import ZaberCore
 
 enum WebCaptureError: LocalizedError {
-    case address, timeout, notPage, load(String), snapshot
+    case address, timeout, frozen, notPage, load(String), snapshot
 
     var errorDescription: String? {
         switch self {
         case .address: "Tohle není adresa webu. Zadejte ji třeba ve tvaru example.com."
         case .timeout: "Stránka se nenačetla do 30 sekund. Zkontrolujte připojení a zkuste to znovu."
+        case .frozen: "Stránka přestala odpovídat. Zkuste to znovu nebo vypněte celou stránku."
         case .notPage: "Na adrese není webová stránka, ale soubor ke stažení."
         case .load(let reason): "Stránku se nepodařilo načíst: \(reason)"
         case .snapshot: "Stránku se nepodařilo vyfotit. Zkuste to znovu nebo vypněte celou stránku."
@@ -39,6 +40,9 @@ final class WebCapture: NSObject, WKNavigationDelegate {
     private let window: NSWindow
     private let web: WKWebView
     private var loading: CheckedContinuation<Void, any Error>?
+    /// Čekání na odpověď stránky. Zaseknutá neodpoví nikdy, proto ho ukončí i limit nebo zrušení.
+    private var asking: CheckedContinuation<Any?, any Error>?
+    private var failure: (any Error)?
     static let maximumHeight: CGFloat = 16_000
 
     init(options: WebOptions) {
@@ -79,19 +83,45 @@ final class WebCapture: NSObject, WKNavigationDelegate {
 
     func capture(_ load: (WKWebView) -> Void) async throws -> WebShot {
         defer { web.navigationDelegate = nil; web.stopLoading(); window.orderOut(nil) }
-        let timeout = Task { [weak self] in
-            try await Task.sleep(for: .seconds(30))
-            self?.finish(.failure(WebCaptureError.timeout))
+        func limit(_ seconds: Int, _ error: WebCaptureError) -> Task<Void, any Error> {
+            Task { [weak self] in
+                try await Task.sleep(for: .seconds(seconds))
+                self?.abort(error)
+            }
         }
-        defer { timeout.cancel() }
-        try await withTaskCancellationHandler {
+        return try await withTaskCancellationHandler {
+            let timeout = limit(30, .timeout)
+            defer { timeout.cancel() }
             try await withCheckedThrowingContinuation { continuation in
                 loading = continuation
                 load(web)
             }
-        } onCancel: { Task { @MainActor [weak self] in self?.finish(.failure(CancellationError())) } }
-        try await settle()
-        return try await shoot()
+            timeout.cancel()
+            let working = limit(60, .frozen)
+            defer { working.cancel() }
+            try await settle()
+            return try await shoot()
+        } onCancel: { Task { @MainActor [weak self] in self?.abort(CancellationError()) } }
+    }
+
+    private func abort(_ error: any Error) {
+        failure = error
+        finish(.failure(error))
+        answer(.failure(error))
+    }
+
+    private func answer(_ result: Result<Any?, any Error>) {
+        nonisolated(unsafe) let result = result
+        asking?.resume(with: result)
+        asking = nil
+    }
+
+    private func ask(_ question: () -> Void) async throws -> Any? {
+        if let failure { throw failure }
+        return try await withCheckedThrowingContinuation { continuation in
+            asking = continuation
+            question()
+        }
     }
 
     private func finish(_ result: Result<Void, any Error>) {
@@ -126,7 +156,9 @@ final class WebCapture: NSObject, WKNavigationDelegate {
     @discardableResult
     private func run(_ script: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
         // Vlastní prostředí, do kterého skripty stránky nevidí.
-        try await web.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .defaultClient)
+        try await ask {
+            web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .defaultClient) { [weak self] result in self?.answer(result.map { $0 }) }
+        }
     }
 
     /// Počká na písma a obrázky. Projede stránku, aby se načetly i ty, které čekají na rolování.
@@ -168,6 +200,8 @@ final class WebCapture: NSObject, WKNavigationDelegate {
                 if (s.position === 'sticky') { e.style.setProperty('position', 'relative', 'important'); for (const p of ['top','bottom']) e.style.setProperty(p, 'auto', 'important'); }
                 else if (s.position === 'fixed') {
                     const r = e.getBoundingClientRect();
+                    e.setAttribute('data-zaber-visibility', e.style.getPropertyValue('visibility'));
+                    e.setAttribute('data-zaber-priority', e.style.getPropertyPriority('visibility'));
                     e.setAttribute('data-zaber', r.top + r.height / 2 > innerHeight / 2 && r.height < innerHeight * 0.9 ? 'bottom' : 'top');
                 }
             }
@@ -181,7 +215,10 @@ final class WebCapture: NSObject, WKNavigationDelegate {
             // Poslední díl se zarovná ke konci stránky a překryje předchozí.
             let y = max(0, min(top, total - view)), isFirst = top == 0, isLast = top + view >= total
             try await run("""
-                for (const e of document.querySelectorAll('[data-zaber]')) e.style.setProperty('visibility', (e.dataset.zaber === 'top' ? first : last) ? '' : 'hidden', 'important');
+                for (const e of document.querySelectorAll('[data-zaber]')) {
+                    if (e.dataset.zaber === 'top' ? first : last) e.style.setProperty('visibility', e.dataset.zaberVisibility, e.dataset.zaberPriority);
+                    else e.style.setProperty('visibility', 'hidden', 'important');
+                }
                 scrollTo(0, y);
                 """, ["first": isFirst, "last": isLast, "y": Double(y)])
             try await Task.sleep(for: .milliseconds(60))
@@ -204,7 +241,10 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         configuration.rect = web.bounds
         configuration.snapshotWidth = NSNumber(value: Double(options.width) * 2 / window.backingScaleFactor)
         configuration.afterScreenUpdates = true
-        guard let image = try? await web.takeSnapshot(configuration: configuration),
+        let answer = try await ask {
+            web.takeSnapshot(with: configuration) { [weak self] image, _ in self?.answer(.success(image)) }
+        }
+        guard let image = answer as? NSImage,
               let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { throw WebCaptureError.snapshot }
         return cg
     }

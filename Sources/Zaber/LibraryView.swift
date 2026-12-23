@@ -49,7 +49,7 @@ struct LibraryView: View {
             SidebarView(model: model)
             VStack(spacing: 0) {
                 if showsHeader { header }
-                if !model.hasPermission { PermissionBanner() }
+                if !model.hasPermission { PermissionBanner(sharing: model.sharing) }
                 if !model.damaged.isEmpty { damagedBanner }
                 if let notice = model.notice { noticeBanner(notice) }
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -107,7 +107,7 @@ struct LibraryView: View {
                 let selected = model.filter == filter
                 Button(filter.title) { model.filter = filter }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(selected ? 1 : 0.75))
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 12).frame(height: 30)
                     .background { if selected { Color.clear.glass(9) } }
                     .contentShape(Rectangle())
@@ -303,6 +303,8 @@ struct LibraryView: View {
 }
 
 struct PermissionBanner: View {
+    let sharing: Sharing
+
     var body: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
@@ -312,7 +314,7 @@ struct PermissionBanner: View {
             }
             Spacer(minLength: 8)
             Button("Otevřít Nastavení") { Permission.openSettings() }.buttonStyle(GlossyButtonStyle())
-            Button("Spustit znovu") { Permission.relaunch() }.buttonStyle(GlassButtonStyle())
+            Button("Spustit znovu") { Permission.relaunch(sharing) }.buttonStyle(GlassButtonStyle())
         }
         .foregroundStyle(.white)
         .padding(16)
@@ -330,12 +332,14 @@ enum Permission {
         }
     }
 
-    static func relaunch() {
+    static func relaunch(_ sharing: Sharing) {
+        // Nová instance potřebuje stejný port, jinak by dřívější odkazy přestaly platit.
+        sharing.stop()
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
-            guard error == nil else { return }
-            Task { @MainActor in NSApp.terminate(nil) }
+            let opened = error == nil
+            Task { @MainActor in if opened { NSApp.terminate(nil) } else { await sharing.resume() } }
         }
     }
 }

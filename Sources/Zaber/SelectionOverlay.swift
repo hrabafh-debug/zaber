@@ -15,9 +15,10 @@ final class SelectionOverlay {
     private var views: [SelectionView] = []
     private var continuation: CheckedContinuation<SelectionResult, Never>?
     private(set) var mode: SelectionMode
+    private let hasWindows: Bool
 
     init(shots: [DisplayShot], windows: [WindowInfo], mode: SelectionMode) {
-        self.mode = mode
+        self.mode = mode; hasWindows = !windows.isEmpty
         for shot in shots {
             let panel = OverlayPanel(
                 contentRect: shot.screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
@@ -52,6 +53,8 @@ final class SelectionOverlay {
     }
 
     func toggleMode() {
+        // Dlouhá stránka se vybírá jen oblastí.
+        guard mode == .window || hasWindows else { return }
         mode = mode == .area ? .window : .area
         views.forEach { $0.refresh() }
     }

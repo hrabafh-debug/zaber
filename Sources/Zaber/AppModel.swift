@@ -49,6 +49,8 @@ final class AppModel {
     @ObservationIgnored var capture: (CaptureKind) -> Void = { _ in }
     @ObservationIgnored var reportError: (String, any Error) -> Void = { _, _ in }
     @ObservationIgnored var registerHotKey: (CaptureKind, Shortcut) -> Bool = { _, _ in true }
+    /// Nabídne zahození nahrávky, kterou nejde obnovit.
+    @ObservationIgnored var asksToDiscard: (any Error) -> Bool = { _ in false }
     @ObservationIgnored var suspendHotKeys: (Bool) -> Void = { _ in }
     @ObservationIgnored var shortcutsChanged: () -> Void = {}
     @ObservationIgnored var readText: @Sendable (CGImage) async throws -> [Insight.Line] = Analyzer.readText
@@ -77,6 +79,7 @@ final class AppModel {
         usesLanguageModel = flag("usesLanguageModel")
         showsDetail = flag("showsDetail", false)
         shortcuts = defaults.data(forKey: "shortcuts").flatMap { try? JSONDecoder().decode([String: Shortcut].self, from: $0) } ?? [:]
+        sharing.onChange = { [weak self] in self?.leaveEmptyFilter() }
     }
 
     var visibleItems: [ShotItem] { searchIndex.filter(items, query: query).filter(isIncluded) }
@@ -85,6 +88,9 @@ final class AppModel {
 
     /// Filtry, které mají co ukázat.
     var usedFilters: [LibraryFilter] { LibraryFilter.allCases.filter { filter in items.contains { filter == .shared ? sharing.share(for: $0.id) != nil : filter.includes($0.source) } } }
+
+    /// Filtr bez položek v nabídce není, knihovna by vypadala prázdná.
+    private func leaveEmptyFilter() { if !usedFilters.contains(filter) { filter = .all } }
 
     /// Všechny štítky s počtem snímků, nejčastější první.
     var tagCounts: [(tag: String, count: Int)] {
@@ -298,7 +304,7 @@ final class AppModel {
                 // Spadlo to dřív, než se cokoli zapsalo.
                 try? await store.discard(draft)
             } catch {
-                reportError("Nedokončenou nahrávku se nepodařilo obnovit", error)
+                if asksToDiscard(error) { try? await store.discard(draft) }
             }
         }
         if recovered > 0 { notice = "Po nečekaném ukončení se podařilo zachránit \(Czech.recordings(recovered)). Najdete je v\u{A0}knihovně." }
@@ -382,7 +388,6 @@ final class AppModel {
         for share in sharing.shares where share.itemID == item.id {
             do { try await sharing.revoke(share) } catch { reportError("Odkaz už neplatí, jeho soubor se ale nepodařilo přesunout do Koše", error) }
         }
-        if filter == .shared, visibleItems.isEmpty { filter = .all }
     }
 
     func moveToTrash(_ item: ShotItem) async {
@@ -393,6 +398,7 @@ final class AppModel {
             let url = try await store.trash(item.id)
             let index = visibleItems.firstIndex { $0.id == item.id }
             items.removeAll { $0.id == item.id }
+            leaveEmptyFilter()
             if selection == item.id {
                 // Vybere se soused, kterého uživatel vidí.
                 let left = visibleItems

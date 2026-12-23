@@ -1,0 +1,66 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Skládá animovaný GIF po snímcích rovnou na disk. ImageIO by je všechny držel v paměti až do konce.
+struct GIFWriter {
+    private let file: FileHandle
+
+    init(url: URL, width: Int, height: Int) throws {
+        guard let width = UInt16(exactly: width), let height = UInt16(exactly: height),
+              FileManager.default.createFile(atPath: url.path, contents: nil) else { throw LibraryError.cannotEncode }
+        file = try FileHandle(forWritingTo: url)
+        // Bez společné palety, každý snímek má vlastní. Za hlavičkou je nekonečné opakování.
+        try file.write(contentsOf: Data("GIF89a".utf8) + Self.bytes(width) + Self.bytes(height) + [0x70, 0, 0]
+            + [0x21, 0xFF, 0x0B] + Data("NETSCAPE2.0".utf8) + [3, 1, 0, 0, 0])
+    }
+
+    /// - Parameter delay: v setinách sekundy.
+    func add(_ image: CGImage, delay: UInt16) throws {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 1, nil) else { throw LibraryError.cannotEncode }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination), let frame = Self.frame(in: [UInt8](data as Data), delay: delay) else { throw LibraryError.cannotEncode }
+        try file.write(contentsOf: frame)
+    }
+
+    func finish() throws {
+        try file.write(contentsOf: [0x3B])
+        try file.close()
+    }
+
+    private static func bytes(_ value: UInt16) -> [UInt8] { [UInt8(value & 0xFF), UInt8(value >> 8)] }
+
+    /// Vyjme obraz z jednosnímkového GIF a jeho paletu k němu přidá jako místní.
+    private static func frame(in gif: [UInt8], delay: UInt16) -> Data? {
+        func tableSize(_ packed: UInt8) -> Int { packed & 0x80 == 0 ? 0 : 3 << (Int(packed & 7) + 1) }
+        /// Konec řady bloků, které začínají svou délkou a končí nulou.
+        func blocksEnd(_ start: Int) -> Int? {
+            var index = start
+            while index < gif.count {
+                if gif[index] == 0 { return index + 1 }
+                index += Int(gif[index]) + 1
+            }
+            return nil
+        }
+        guard gif.count > 13 else { return nil }
+        let shared = 13..<13 + tableSize(gif[10])
+        var index = shared.upperBound, transparent: UInt8?
+        while index + 10 < gif.count {
+            if gif[index] == 0x21 {
+                if gif[index + 1] == 0xF9, gif[index + 3] & 1 == 1 { transparent = gif[index + 6] }
+                guard let next = blocksEnd(index + 2) else { return nil }
+                index = next
+                continue
+            }
+            guard gif[index] == 0x2C else { return nil }
+            let packed = gif[index + 9], own = index + 10..<index + 10 + tableSize(packed)
+            let table = own.isEmpty ? shared : own, size = (own.isEmpty ? gif[10] : packed) & 7
+            guard !table.isEmpty, let end = blocksEnd(own.upperBound + 1) else { return nil }
+            return Data([0x21, 0xF9, 4, 4 | (transparent == nil ? 0 : 1)] + bytes(delay) + [transparent ?? 0, 0])
+                + gif[index..<index + 9] + [packed & 0x40 | 0x80 | size] + gif[table] + gif[own.upperBound..<end]
+        }
+        return nil
+    }
+}

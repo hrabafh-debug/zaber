@@ -5,18 +5,20 @@ import Network
 /// Obsluhuje jen zařízení v místní síti a běží jen tehdy, když je co sdílet.
 public final class ShareServer: @unchecked Sendable {
     public static let preferredPort: UInt16 = 47_331
-    static let maximumConnections = 32, maximumHead = 16 * 1024, maximumBody = 8 * 1024
+    static let maximumConnections = 32, maximumHead = 16 * 1024, maximumBody = 16 * 1024
 
     private let store: ShareStore
     private let loopbackOnly: Bool
     private let onComment: @Sendable () -> Void
+    /// Server po úspěšném spuštění přestal poslouchat.
+    private let onFailure: @Sendable () -> Void
     // Stav patří jen této frontě.
     private let queue = DispatchQueue(label: "cz.local.zaber.sdileni")
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
 
-    public init(store: ShareStore, loopbackOnly: Bool = false, onComment: @escaping @Sendable () -> Void = {}) {
-        self.store = store; self.loopbackOnly = loopbackOnly; self.onComment = onComment
+    public init(store: ShareStore, loopbackOnly: Bool = false, onFailure: @escaping @Sendable () -> Void = {}, onComment: @escaping @Sendable () -> Void = {}) {
+        self.store = store; self.loopbackOnly = loopbackOnly; self.onComment = onComment; self.onFailure = onFailure
     }
 
     /// - Returns: port, na kterém server poslouchá.
@@ -28,10 +30,13 @@ public final class ShareServer: @unchecked Sendable {
         return try await withCheckedThrowingContinuation { done in
             // Stav se po spuštění může měnit dál, odpovídá se jen jednou.
             nonisolated(unsafe) var waiting: CheckedContinuation<UInt16, any Error>? = done
-            listener.stateUpdateHandler = { state in
+            listener.stateUpdateHandler = { [onFailure] state in
                 switch state {
                 case .ready: waiting?.resume(returning: listener.port?.rawValue ?? port); waiting = nil
-                case .failed(let error), .waiting(let error): listener.cancel(); waiting?.resume(throwing: error); waiting = nil
+                case .failed(let error), .waiting(let error):
+                    listener.cancel()
+                    if waiting == nil { onFailure() }
+                    waiting?.resume(throwing: error); waiting = nil
                 case .cancelled: waiting?.resume(throwing: CancellationError()); waiting = nil
                 default: break
                 }

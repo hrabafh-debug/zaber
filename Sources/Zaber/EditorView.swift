@@ -113,6 +113,7 @@ struct EditorView: View {
                         set: { setDefaultStyle($0 ? style : FrameStyle()); defaultChanged += 1 }
                     ))
                     .font(.callout)
+                    .disabled(style.background == .none).help(style.background == .none ? "Nejdřív zvolte pozadí" : "")
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)

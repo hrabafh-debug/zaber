@@ -132,18 +132,18 @@ struct RecordingView: View {
                 }
                 .padding(.leading, -10)
                 HStack(spacing: 8) {
-                    source("Zvuk Macu", "speaker.wave.2.fill", $model.recordsSystemAudio)
-                    source("Mikrofon", "mic.fill", $model.recordsMicrophone)
-                    source("Kamera", "video.fill", $model.recordsCamera)
+                    source("Zvuk Macu", "speaker.wave.2.fill", off: "speaker.slash.fill", $model.recordsSystemAudio)
+                    source("Mikrofon", "mic.fill", off: "mic.slash.fill", $model.recordsMicrophone)
+                    source("Kamera", "video.fill", off: "video.slash.fill", $model.recordsCamera)
                 }
             }
         }
     }
 
-    private func source(_ title: String, _ symbol: String, _ isOn: Binding<Bool>) -> some View {
+    private func source(_ title: String, _ symbol: String, off: String, _ isOn: Binding<Bool>) -> some View {
         Button { isOn.wrappedValue.toggle() } label: {
             VStack(spacing: 6) {
-                Image(systemName: symbol).font(.system(size: 16)).frame(height: 20).symbolVariant(isOn.wrappedValue ? .none : .slash)
+                Image(systemName: isOn.wrappedValue ? symbol : off).font(.system(size: 16)).frame(height: 20)
                 Text(title).font(.caption)
             }
             .foregroundStyle(.white.opacity(isOn.wrappedValue ? 1 : 0.7))

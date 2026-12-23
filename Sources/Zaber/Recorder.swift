@@ -50,8 +50,10 @@ nonisolated final class SampleWriter {
 
     func append(picture: CVPixelBuffer, at time: CMTime) {
         begin(at: time)
-        guard let start, time >= start, !last.isValid || time > last, writer.status == .writing else { return }
+        guard let start, time >= start, writer.status == .writing else { return }
         lastPicture = picture
+        // Změna může dorazit až po zopakovaném snímku s pozdějším časem; ztratit se nesmí, jen se posune těsně za něj.
+        let time = last.isValid && time <= last ? last + CMTime(value: 1, timescale: 240) : time
         guard video.isReadyForMoreMediaData else { dropped += 1; return }
         if adaptor.append(picture, withPresentationTime: time) { last = time }
     }
@@ -281,11 +283,12 @@ nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelega
 }
 
 enum RecordingError: LocalizedError {
-    case camera, microphoneDenied, cameraDenied, interrupted(String)
+    case camera, cameraMissing, microphoneDenied, cameraDenied, interrupted(String)
 
     var errorDescription: String? {
         switch self {
         case .camera: "Kameru se nepodařilo spustit. Zkontrolujte, jestli ji nepoužívá jiná aplikace."
+        case .cameraMissing: "Není připojená žádná kamera. Připojte ji, nebo kameru před nahráváním vypněte."
         case .microphoneDenied: "Záběr nemá povolený mikrofon. Povolte ho v Nastavení systému › Soukromí a zabezpečení › Mikrofon, nebo ho před nahráváním vypněte."
         case .cameraDenied: "Záběr nemá povolenou kameru. Povolte ji v Nastavení systému › Soukromí a zabezpečení › Kamera, nebo ji před nahráváním vypněte."
         case .interrupted(let reason): "Nahrávání se zastavilo (\(reason)). Všechno do té chvíle je v knihovně."

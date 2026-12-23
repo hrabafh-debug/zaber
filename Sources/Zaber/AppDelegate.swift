@@ -35,6 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.renamed = { [weak self] item in self?.editors[item.id]?.renamed(item); self?.movies[item.id]?.renamed(item) }
         model.capture = { [weak self] kind in self?.capture(kind, fromLibrary: true) }
         model.reportError = { [weak self] title, error in self?.report(title, error) }
+        model.asksToDiscard = { [weak self] error in
+            self?.ask("Nedokončenou nahrávku se nepodařilo obnovit", "\(error.localizedDescription) Když ji ponecháte, Záběr to při dalším spuštění zkusí znovu.",
+                      keep: "Ponechat", discard: "Přesunout do Koše") ?? false
+        }
         model.hasPermission = Capture.hasPermission
         model.section = .home
         model.openSettings = { [weak self] in self?.showSettings(nil) }
@@ -54,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         recording.hiddenWindows = { [weak self] in self?.quickPanels.windowIDs ?? [] }
         recording.onStateChange = { [weak self] in
             guard let self else { return }
-            updateStatusItem()
+            rebuildMenus()
             // I po chybě se okno musí vrátit.
             if !recording.isActive { restoreLibrary() }
         }
@@ -78,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if movies.values.contains(where: { $0.model.exportProgress != nil }), !discardsExport() { return .terminateCancel }
         guard !editors.isEmpty || !closing.isEmpty || !movies.isEmpty || !closingMovies.isEmpty || recording.isActive else { return .terminateNow }
         Task {
             await recording.finish()
@@ -90,6 +95,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        (sender as? MovieWindow)?.model.exportProgress == nil || discardsExport()
+    }
+
+    private func discardsExport() -> Bool {
+        ask("Video se ještě ukládá", "Když teď skončíte, soubor nevznikne.", keep: "Pokračovat v ukládání", discard: "Zahodit video")
     }
 
     // MARK: Okna
@@ -167,6 +180,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Otevřený editor videa musí převzít úpravy snímku, hlavně nová rozostření.
+    private func refreshMovie(_ item: ShotItem) {
+        guard let movie = movies[item.id]?.model else { return }
+        Task {
+            do { movie.replace(try await model.store.movieSource(item)) } catch { report("Úpravy snímku se nepodařilo přenést do videa", error) }
+        }
+    }
+
     private func openEditor(_ item: ShotItem) {
         guard item.duration == nil else { return openMovie(item) }
         if let window = editors[item.id] {
@@ -175,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         guard opening.insert(item.id).inserted else { return }
-        Task { [model] in
+        Task { [self, model] in
             defer { opening.remove(item.id) }
             do {
                 let image = try await model.store.image(item.id)
@@ -184,7 +205,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let item = model.items.first { $0.id == item.id } ?? item
                 let editor = EditorModel(item: item, image: image, document: document, store: model.store)
                 editor.reportError = model.reportError
-                editor.onSaved = { model.thumbnailChanged(item.id) }
+                editor.onSaved = { [weak self] in
+                    model.thumbnailChanged(item.id)
+                    self?.refreshMovie(item)
+                }
                 let window = EditorWindow(model: editor, app: model)
                 window.delegate = self
                 editors[item.id] = window
@@ -205,6 +229,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.addButton(withTitle: "Zavřít")
         NSApp.activate()
         alert.runModal()
+    }
+
+    /// - Returns: `true`, když uživatel zvolil zahození.
+    private func ask(_ title: String, _ text: String, keep: String, discard: String) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = text
+        alert.addButton(withTitle: keep)
+        alert.addButton(withTitle: discard).hasDestructiveAction = true
+        NSApp.activate()
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     // MARK: Snímání

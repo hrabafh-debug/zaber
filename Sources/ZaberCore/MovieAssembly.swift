@@ -221,17 +221,17 @@ public enum MovieExport {
         generator.videoComposition = assembly.videoComposition
         generator.requestedTimeToleranceBefore = .zero; generator.requestedTimeToleranceAfter = .zero
         let count = max(1, Int((project.duration * gifRate).rounded(.down)))
-        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, count, nil) else { throw LibraryError.cannotEncode }
-        CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        var writer: GIFWriter?
         for index in 0..<count {
             try Task.checkCancellation()
             let image = try await generator.image(at: CMTime(value: Int64(index), timescale: Int32(gifRate))).image
             // GIF umí jen setiny sekundy; zaokrouhlení se střídá, aby délka seděla.
             let start = (Double(index) * 100 / gifRate).rounded(), end = (Double(index + 1) * 100 / gifRate).rounded()
-            let delay = (end - start) / 100
-            CGImageDestinationAddImage(destination, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: delay, kCGImagePropertyGIFDelayTime: delay]] as CFDictionary)
+            let gif = try writer ?? GIFWriter(url: url, width: image.width, height: image.height)
+            writer = gif
+            try autoreleasepool { try gif.add(image, delay: UInt16(end - start)) }
             progress(Double(index + 1) / Double(count))
         }
-        guard CGImageDestinationFinalize(destination) else { throw LibraryError.cannotEncode }
+        try writer?.finish()
     }
 }

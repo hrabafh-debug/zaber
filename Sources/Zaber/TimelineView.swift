@@ -111,7 +111,7 @@ struct TimelineStrip: View {
             .frame(width: 14).frame(maxHeight: .infinity).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { value in
                 // Úsek se při tažení mění, počítá se proto od stavu na začátku.
-                if dragged == nil { dragged = start() }
+                if dragged == nil { dragged = start(); model.beginDrag() }
                 if let dragged { move(dragged, value.translation.width) }
             }.onEnded { _ in dragged = nil; model.endDrag() })
             .pointerStyle(.frameResize(position: .trailing))
@@ -137,7 +137,7 @@ struct TimelineStrip: View {
                 .clipped().contentShape(Rectangle())
                 .onTapGesture { model.selection = selection }
                 .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global).onChanged { value in
-                    if dragged == nil { dragged = span; model.selection = selection }
+                    if dragged == nil { dragged = span; model.selection = selection; model.beginDrag() }
                     guard let dragged else { return }
                     let delta = min(max(value.translation.width / scale, -dragged.start), model.source.duration - dragged.end)
                     move(TimeSpan(dragged.start + delta, dragged.end + delta))

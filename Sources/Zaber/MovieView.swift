@@ -303,8 +303,17 @@ final class MovieWindow: NSWindow {
 
     /// Zkratky platí všude kromě psaní do pole.
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, textEditor == nil, attachedSheet == nil, event.modifierFlags.isDisjoint(with: [.command, .control, .option]), handle(event) { return }
+        if event.type == .keyDown, textEditor == nil, attachedSheet == nil, event.modifierFlags.isDisjoint(with: [.command, .control, .option]), !belongsToControl(event), handle(event) { return }
         super.sendEvent(event)
+    }
+
+    /// Při ovládání klávesnicí dostane mezerník a šipky nejdřív vybrané tlačítko nebo posuvník; nevyužité se vrátí sem.
+    private func belongsToControl(_ event: NSEvent) -> Bool {
+        [49, 123, 124].contains(event.keyCode) && NSApp.isFullKeyboardAccessEnabled && firstResponder !== self
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if textEditor != nil || !event.modifierFlags.isDisjoint(with: [.command, .control, .option]) || !handle(event) { super.keyDown(with: event) }
     }
 
     func handle(_ event: NSEvent) -> Bool {

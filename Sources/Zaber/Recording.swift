@@ -51,6 +51,8 @@ final class RecordingController {
     private func begin() async throws -> Bool {
         if model.recordsMicrophone { guard await AVCaptureDevice.requestAccess(for: .audio) else { throw RecordingError.microphoneDenied } }
         if model.recordsCamera { guard await AVCaptureDevice.requestAccess(for: .video) else { throw RecordingError.cameraDenied } }
+        let camera = model.recordsCamera ? AVCaptureDevice.default(for: .video) : nil
+        if model.recordsCamera, camera == nil { throw RecordingError.cameraMissing }
 
         // Co se bude nahrávat.
         guard var screen = NSScreen.underMouse ?? NSScreen.screens.first else { throw CaptureError.noDisplay }
@@ -68,9 +70,9 @@ final class RecordingController {
         }
         self.screen = screen
 
-        // Ovládání je na obrazovce, v záznamu ale být nesmí; proto vzniká před výběrem oken.
+        // Ovládání i náhled kamery jsou na obrazovce, v záznamu ale být nesmí; proto vznikají před výběrem oken.
         showControls(on: screen)
-        let camera = model.recordsCamera ? AVCaptureDevice.default(for: .video) : nil
+        let preview = camera == nil ? nil : showCamera(on: screen)
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let hidden = hiddenWindows().union(panels.map { CGWindowID($0.windowNumber) })
         let filter: SCContentFilter, region: CGRect
@@ -99,7 +101,7 @@ final class RecordingController {
             Task { @MainActor in await self?.stop(after: error) }
         }
         self.recorder = recorder
-        if let session = recorder.session { showCamera(session, on: screen) }
+        preview?.session = recorder.session
         try await recorder.start()
         return true
     }
@@ -168,15 +170,17 @@ final class RecordingController {
         panel.orderFrontRegardless()
     }
 
-    private func showCamera(_ session: AVCaptureSession, on screen: NSScreen) {
+    private func showCamera(on screen: NSScreen) -> AVCaptureVideoPreviewLayer {
         let area = screen.visibleFrame
         let panel = panel(CGSize(width: 150, height: 150), at: CGPoint(x: area.maxX - 174, y: area.minY + 24))
-        let view = NSView(), layer = AVCaptureVideoPreviewLayer(session: session)
+        let view = NSView(), layer = AVCaptureVideoPreviewLayer()
+        layer.backgroundColor = .black
         layer.videoGravity = .resizeAspectFill; layer.cornerRadius = 75; layer.masksToBounds = true
         view.layer = layer; view.wantsLayer = true
         view.setAccessibilityLabel("Náhled kamery, v záznamu je zvlášť")
         panel.contentView = view
         panel.orderFrontRegardless()
+        return layer
     }
 }
 

@@ -24,6 +24,7 @@ final class Sharing {
     /// Proč odkazy právě nefungují.
     private(set) var problem: String?
 
+    @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored private let store: ShareStore
     @ObservationIgnored private let loopbackOnly: Bool
     @ObservationIgnored private var server: ShareServer?
@@ -69,6 +70,7 @@ final class Sharing {
     private func update() async {
         await store.removeExpired()
         shares = await store.active()
+        onChange()
         expiry?.cancel()
         if shares.isEmpty {
             server?.stop(); server = nil; port = nil; problem = nil
@@ -86,13 +88,22 @@ final class Sharing {
     private func startServer() async {
         // Stálý port drží dřívější odkazy v platnosti; obsazený nahradí některý z dalších.
         for candidate in loopbackOnly ? (0..<5).map({ _ in UInt16.random(in: 50_000...60_000) }) : (0..<5).map({ ShareServer.preferredPort + $0 }) {
-            let server = ShareServer(store: store, loopbackOnly: loopbackOnly) { [weak self] in Task { @MainActor in await self?.refresh() } }
+            let server = ShareServer(store: store, loopbackOnly: loopbackOnly, onFailure: { [weak self] in Task { @MainActor in await self?.restart(after: candidate) } },
+                                     onComment: { [weak self] in Task { @MainActor in await self?.refresh() } })
             if let port = try? await server.start(port: candidate) {
                 self.server = server; self.port = port; problem = nil
                 return
             }
         }
         problem = "Sdílení se nepodařilo spustit. Zkontrolujte nastavení sítě a\u{A0}zkuste odkaz vytvořit znovu."
+    }
+
+    /// Server přestal běžet sám, třeba po uspání Macu.
+    private func restart(after failed: UInt16) async {
+        guard port == failed, server != nil else { return }
+        server?.stop(); server = nil; port = nil
+        try? await Task.sleep(for: .seconds(1))
+        await refresh()
     }
 
     func stop() { expiry?.cancel(); server?.stop(); server = nil }

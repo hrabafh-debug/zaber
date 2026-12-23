@@ -91,7 +91,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             let own = "http://127.0.0.1:\(base.port!)"
             #expect(try await fetch(post, method: "POST", headers: form.merging(["Origin": own]) { $1 }, body: "text=vlastn%C3%AD").1.statusCode == 303)
             #expect(try await fetch(post, method: "POST", headers: ["Content-Type": "application/json"], body: "{}").1.statusCode == 400)
-            #expect(try await fetch(post, method: "POST", headers: form, body: "text=" + String(repeating: "a", count: 9000)).1.statusCode == 413)
+            #expect(try await fetch(post, method: "POST", headers: form, body: "text=" + String(repeating: "a", count: 17_000)).1.statusCode == 413)
             _ = try await fetch(post, method: "POST", headers: form, body: "text=" + String(repeating: "b", count: 3000))
             for _ in 0..<12 { _ = try await fetch(post, method: "POST", headers: form, body: "text=dal%C5%A1%C3%AD") }
             let comments = await store.active()[0].comments
@@ -134,6 +134,9 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         #expect(Request.parse(Data(repeating: 65, count: 20_000)) == .invalid(431))
         #expect(Request.range("bytes=0-18446744073709551615", size: 10) == 0..<10 && Request.range("bytes=5-4", size: 10) == nil && Request.range("bytes=0-1,3-4", size: 10) == nil)
         #expect(Request.form(Data("a=%ZZ".utf8)) == nil)
+        // Nejdelší komentář, který formulář dovolí, i když každý znak zabere tři bajty.
+        let body = "jmeno=&text=" + String(repeating: "%E6%BC%A2", count: ShareStore.maximumText)
+        if case .complete = parse("POST /s/x/komentar HTTP/1.1\r\nHost: a\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)") {} else { Issue.record("dlouhý komentář neprošel") }
     }
 
     @Test func onlyLocalAddressesAreServed() {
