@@ -31,7 +31,7 @@ Obsah na obrázcích i ve videích je smyšlený.
 
 Potřebujete macOS 15 nebo novější a Mac s čipem Apple (M1 a novější).
 
-1. Stáhněte `Zaber-0.1.dmg` z [poslední verze](https://github.com/hrabafh-debug/zaber/releases/latest), otevřete ho a přetáhněte Záběr do složky Aplikace.
+1. Stáhněte `Zaber-0.2.dmg` z [poslední verze](https://github.com/hrabafh-debug/zaber/releases/latest), otevřete ho a přetáhněte Záběr do složky Aplikace.
 2. Při prvním spuštění macOS aplikaci zablokuje, protože není ověřená společností Apple. Hlášku zavřete.
 3. Otevřete **Nastavení systému → Soukromí a zabezpečení**, sjeďte dolů a u Záběru zvolte **Přesto otevřít**.
 4. Povolte aplikaci záznam obrazovky a spusťte ji znovu.
@@ -56,7 +56,7 @@ Snímky a nahrávky zůstávají ve vašem Macu. Aplikace nemá účty, reklamy 
 
 ## Co ještě není vyzkoušené
 
-Verze 0.1 je první vydání. Zatím nejsou vyzkoušené: mikrofon a kamera, více monitorů, otevření sdíleného odkazu z jiného zařízení a popisky od Apple Intelligence. Chybu můžete nahlásit v [Issues](https://github.com/hrabafh-debug/zaber/issues).
+Zatím nejsou vyzkoušené: mikrofon a kamera, více monitorů, otevření sdíleného odkazu z jiného zařízení a popisky od Apple Intelligence. Chybu můžete nahlásit v [Issues](https://github.com/hrabafh-debug/zaber/issues).
 
 ## Sestavení ze zdrojů
 
