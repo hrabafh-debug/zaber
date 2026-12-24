@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
 import Network
 import Testing
@@ -7,6 +8,16 @@ import Testing
 /// Doesn't follow redirects by itself, so the exact response is visible.
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
+
+    /// Trusts exactly the certificate with this fingerprint, like a person who compared it.
+    private let fingerprint: String?
+    init(trusting fingerprint: String? = nil) { self.fingerprint = fingerprint }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard let trust = challenge.protectionSpace.serverTrust, let certificate = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first,
+              SHA256.hash(data: SecCertificateCopyData(certificate) as Data).map({ String(format: "%02X", $0) }).joined(separator: ":") == fingerprint else { return (.performDefaultHandling, nil) }
+        return (.useCredential, URLCredential(trust: trust))
+    }
 }
 
 @Suite(.serialized) struct ShareTests {
@@ -53,6 +64,55 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             #expect(try await fetch(url.appending(path: "content")).1.statusCode == 404)
         }
         #expect(await ShareStore(root: root).active().isEmpty, "cancelling still applies after a relaunch")
+    }
+
+    @Test func encryptedShareUsesOnlyHTTPS() async throws {
+        defer { clean() }
+        let content = Data((0..<700_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }), store = ShareStore(root: root)
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try content.write(to: file)
+        let secret = try await store.create(itemID: UUID(), title: "Secret", kind: .mp4, file: file, lifetime: 3600, allowsComments: true, isEncrypted: true), open = try await share(store)
+        let identity = try ShareIdentity.load(from: root), server = ShareServer(store: store, identity: identity, loopbackOnly: true)
+        let port = try await server.start(port: UInt16.random(in: 50_000...60_000)); defer { server.stop() }
+        let trusting = NoRedirect(trusting: identity.fingerprint)
+        func fetch(_ address: String, trusted: Bool = true, method: String = "GET", origin: String? = nil) async throws -> (Data, HTTPURLResponse) {
+            var request = URLRequest(url: URL(string: address)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+            request.httpMethod = method
+            if method == "POST" { request.httpBody = Data("text=a".utf8); request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type"); request.setValue(origin, forHTTPHeaderField: "Origin") }
+            // Its own session every time, a remembered connection would hide a refused certificate.
+            let session = URLSession(configuration: .ephemeral); defer { session.invalidateAndCancel() }
+            let (data, response) = try await session.data(for: request, delegate: trusted ? trusting : NoRedirect())
+            return (data, response as! HTTPURLResponse)
+        }
+        let base = "https://127.0.0.1:\(port)/s/"
+        #expect(try await fetch(base + secret.token + "/content").0 == content)
+        #expect(try await fetch(base + open.token).1.statusCode == 404)
+        #expect(try await fetch(base + secret.token + "/comment", method: "POST", origin: "https://127.0.0.1:\(port)").1.statusCode == 303)
+        #expect(try await fetch(base + secret.token + "/comment", method: "POST", origin: "http://127.0.0.1:\(port)").1.statusCode == 403)
+        await #expect(throws: (any Error).self) { try await fetch(base + secret.token, trusted: false) }
+        await #expect(throws: (any Error).self) { try await fetch("http://127.0.0.1:\(port)/s/\(secret.token)") }
+    }
+
+    @Test func identityIsKeptPrivateAndRenewed() throws {
+        defer { clean() }
+        let first = try ShareIdentity.load(from: root), url = root.appending(path: "identity.json")
+        #expect(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o600)
+        let again = try ShareIdentity.load(from: root)
+        #expect(first.fingerprint.count == 95 && again.fingerprint == first.fingerprint)
+        let renewed = try ShareIdentity.load(from: root, now: Date() + ShareIdentity.lifetime - ShareIdentity.renewal + 60)
+        #expect(renewed.fingerprint != first.fingerprint)
+        try Data("damaged".utf8).write(to: url)
+        #expect(try ShareIdentity.load(from: root).fingerprint != renewed.fingerprint)
+    }
+
+    @Test func sharesFromEarlierVersionsStayOpen() async throws {
+        defer { clean() }
+        let share = try await share(ShareStore(root: root)), url = root.appending(path: "\(share.token)/share.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        #expect(json.removeValue(forKey: "encrypted") != nil)
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        let loaded = await ShareStore(root: root).active()
+        #expect(loaded.map(\.token) == [share.token] && loaded.first?.isEncrypted == false)
     }
 
     @Test func linkExpires() async throws {

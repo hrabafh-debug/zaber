@@ -411,9 +411,11 @@ func picture(of window: NSWindow) throws -> NSBitmapImageRep {
         fixture.app.showsDetail = false
         let sheet = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 480, height: 330), styleMask: [.borderless], backing: .buffered, defer: false)
         sheet.isReleasedWhenClosed = false
-        for (index, name) in [(2, "sharing"), (0, "sharing-new")] {
-            sheet.contentViewController = NSWindow.hosting(ShareSheet(model: fixture.app, item: fixture.app.items[index]))
-            try await shoot(sheet, name, size: CGSize(width: 480, height: index == 0 ? 280 : 300))
+        await fixture.app.share(fixture.app.items[1], lifetime: .day, allowsComments: true, isEncrypted: true)
+        for (index, name) in [(2, "sharing"), (1, "sharing-encrypted"), (0, "sharing-new")] {
+            let content = NSHostingController(rootView: ShareSheet(model: fixture.app, item: fixture.app.items[index]))
+            sheet.contentViewController = content
+            try await shoot(sheet, name, size: CGSize(width: 480, height: content.sizeThatFits(in: CGSize(width: 480, height: 2000)).height))
         }
         sheet.close()
         let card = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 232, height: 196), styleMask: [.borderless], backing: .buffered, defer: false)

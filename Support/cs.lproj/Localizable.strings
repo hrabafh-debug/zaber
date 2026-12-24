@@ -24,7 +24,7 @@
 "Allow screen recording for Záběr in Settings, then open it again. Screenshots stay on this Mac only." = "V Nastavení povolte Záběru záznam obrazovky a potom ho spusťte znovu. Snímky zůstávají jen v tomto Macu.";
 "Animated GIF without sound, longer side 960 px" = "Animovaný GIF bez zvuku, delší strana 960 px";
 "Animate…" = "Rozpohybovat…";
-"Anyone on the same network who gets the link can open it. It works while this Mac is on and Záběr is running. The transfer isn't encrypted, so don't send anything sensitive this way." = "Odkaz otevře kdokoli ve stejné síti, komu ho pošlete. Funguje, dokud je tento Mac zapnutý a Záběr běží. Přenos není šifrovaný, citlivé věci proto takhle neposílejte.";
+"Anyone on the same network who gets the link can open it. It works while this Mac is on and Záběr is running." = "Odkaz otevře kdokoli ve stejné síti, komu ho pošlete. Funguje, dokud je tento Mac zapnutý a Záběr běží.";
 "Apple Intelligence is turned off in System Settings. Names and tags are created using rules." = "Apple Intelligence je vypnutá v Nastavení systému. Názvy a štítky se tvoří podle pravidel.";
 "Arrow" = "Šipka";
 "Aspect ratio" = "Poměr stran";
@@ -46,6 +46,7 @@
 "Capture Long Page" = "Vyfotit dlouhou stránku";
 "Capture Screen" = "Vyfotit obrazovku";
 "Capture Window" = "Vyfotit okno";
+"Certificate fingerprint" = "Otisk certifikátu";
 "Choose a background first" = "Nejdřív zvolte pozadí";
 "Choose images from disk (⌘O)" = "Vybrat obrázky z disku (⌘O)";
 "Choose what to capture. The screenshot is saved straight to the library." = "Vyberte, co se má vyfotit. Snímek se rovnou uloží do knihovny.";
@@ -86,6 +87,7 @@
 "Edit Sharing…" = "Upravit sdílení…";
 "Ellipse" = "Elipsa";
 "Email" = "E-mail";
+"Encrypt the transfer (HTTPS)" = "Šifrovat přenos (HTTPS)";
 "Enter an address and the whole page is captured, no scrolling needed." = "Zadejte adresu a stránka se vyfotí celá, bez posouvání.";
 "Entire screen" = "Celá obrazovka";
 "Entrance" = "Příchod";
@@ -256,6 +258,8 @@
 "Text reading is turned off in Settings." = "Čtení textu je vypnuté v Nastavení.";
 "That didn't work" = "Tohle se nepovedlo";
 "The address leads to a file to download, not a web page." = "Na adrese není webová stránka, ale soubor ke stažení.";
+"The browser will show a warning. To be sure no one is intercepting the transfer, the recipient can compare this SHA-256 fingerprint with the certificate in the browser before continuing." = "Prohlížeč zobrazí varování. Aby měl příjemce jistotu, že přenos nikdo nezachytává, může před pokračováním porovnat tento otisk SHA-256 s certifikátem v prohlížeči.";
+"The browser will warn that the connection isn't private, because the certificate comes from this Mac. The recipient has to confirm it the first time." = "Prohlížeč upozorní, že připojení není soukromé, protože certifikát vytvořil tento Mac. Příjemce to musí napoprvé potvrdit.";
 "The camera couldn't be started. Check whether another app is using it." = "Kameru se nepodařilo spustit. Zkontrolujte, jestli ji nepoužívá jiná aplikace.";
 "the click sound can't be prepared" = "nejde připravit zvuk kliknutí";
 "The comment wasn't saved because too many are coming in. Try again in a minute." = "Komentář se neuložil, přichází jich moc. Zkuste to za minutu.";
@@ -343,6 +347,7 @@
 "Whole page" = "Celá stránka";
 "Width %lld points" = "Šířka %lld bodů";
 "Window" = "Okno";
+"Without encryption, others on the network could read the transfer. Don't send anything sensitive this way." = "Bez šifrování může přenos číst někdo další v síti. Citlivé věci takhle neposílejte.";
 "Yellow" = "Žlutá";
 "Your name" = "Jméno";
 "yyyy-MM-dd 'at' HH.mm.ss" = "d. M. yyyy H.mm.ss";

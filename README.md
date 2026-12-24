@@ -17,7 +17,7 @@ Full video: [landscape](video/Zaber-video.mp4), [portrait](video/Zaber-video-ins
 
 **Library.** Everything is in one place, and search also covers the text in your screenshots.
 
-**Sharing on the local network.** A link is valid for an hour, a day or a week and can be cancelled at any time.
+**Sharing on the local network.** A link is valid for an hour, a day or a week and can be cancelled at any time. The transfer can be encrypted with HTTPS.
 
 | | |
 |---|---|
@@ -56,7 +56,9 @@ You can change them in Settings.
 
 ## Privacy
 
-Screenshots and recordings stay on your Mac. The app has no accounts, ads or tracking. It connects to the network only when you capture a website or create a sharing link. A shared link works only on the local network and the transfer isn't encrypted, so don't use it on public Wi‑Fi.
+Screenshots and recordings stay on your Mac. The app has no accounts, ads or tracking. It connects to the network only when you capture a website or create a sharing link. A shared link works only on the local network.
+
+The transfer isn't encrypted unless you turn on **Encrypt the transfer (HTTPS)** when you create the link, so don't share without it on public Wi‑Fi. An encrypted link uses TLS 1.3 with a certificate created on your Mac. No authority vouches for that certificate, so the browser shows a warning the recipient has to confirm. To rule out someone intercepting the transfer, the recipient can compare the certificate's SHA-256 fingerprint in the browser with the one Záběr shows next to the link. Send them the fingerprint over a channel you trust.
 
 ## Not tested yet
 
