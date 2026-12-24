@@ -19,7 +19,7 @@ struct LabeledSlider: View {
     let title: String
     let value: Double
     let range: ClosedRange<Double>
-    /// Hodnota čitelná pro VoiceOver a vedle posuvníku.
+    /// A value readable by VoiceOver and shown next to the slider.
     var text: String?
     let set: (Double) -> Void
 
@@ -44,7 +44,7 @@ struct Swatch: View {
         Button(action: action) {
             shape.fill(fill)
                 .overlay(shape.stroke(.white.opacity(0.3), lineWidth: 1))
-                .overlay { if name == "Bez pozadí" { Image(systemName: "nosign").foregroundStyle(.white.opacity(0.75)) } }
+                .overlay { if name == L("No background") { Image(systemName: "nosign").foregroundStyle(.white.opacity(0.75)) } }
                 .frame(width: circle ? 24 : nil, height: circle ? 24 : 38)
                 .padding(3)
                 .overlay { if selected { (circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 10))).stroke(Palette.light, lineWidth: 2) } }
@@ -57,14 +57,14 @@ struct Swatch: View {
     }
 }
 
-/// Pozadí a rám, stejné pro snímky i videa.
+/// Background and frame, the same for screenshots and video.
 struct StyleControls: View {
     let style: FrameStyle
-    /// Změna s klíčem, podle kterého se spojují rychlé kroky do jednoho.
+    /// A change with a key used to merge quick steps into one.
     let change: (String?, (inout FrameStyle) -> Void) -> Void
 
     var body: some View {
-        InspectorSection("Pozadí") {
+        InspectorSection(L("Background")) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(Palette.backgrounds, id: \.self) { item in
                     Swatch(name: item.name, fill: item.value.shapeStyle, selected: style.background == item.value) {
@@ -72,19 +72,19 @@ struct StyleControls: View {
                     }
                 }
             }
-            ColorPicker("Vlastní barva", selection: Binding {
+            ColorPicker("Custom color", selection: Binding {
                 if case .solid(let color) = style.background { color.color } else { .white }
             } set: { color in
-                change("barva-pozadi") { $0.background = .solid(RGBA(color)) }
+                change("background-color") { $0.background = .solid(RGBA(color)) }
             }, supportsOpacity: false)
         }
         if style.background != .none {
-            InspectorSection("Rám") {
-                slider("Odsazení", \.padding, 0...0.25)
-                slider("Zaoblení", \.cornerRadius, 0...0.1)
-                slider("Stín", \.shadow, 0...1)
-                Picker("Poměr stran", selection: Binding(get: { style.aspect }, set: { value in change(nil) { $0.aspect = value } })) {
-                    Text("Podle snímku").tag(AspectRatio.auto)
+            InspectorSection(L("Frame")) {
+                slider(L("Padding"), \.padding, 0...0.25)
+                slider(L("Corners"), \.cornerRadius, 0...0.1)
+                slider(L("Shadow"), \.shadow, 0...1)
+                Picker("Aspect ratio", selection: Binding(get: { style.aspect }, set: { value in change(nil) { $0.aspect = value } })) {
+                    Text("Match image").tag(AspectRatio.auto)
                     Text("1 : 1").tag(AspectRatio.square)
                     Text("4 : 3").tag(AspectRatio.fourThree)
                     Text("16 : 9").tag(AspectRatio.sixteenNine)

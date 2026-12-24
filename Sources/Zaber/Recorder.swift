@@ -3,7 +3,7 @@ import AppKit
 import ScreenCaptureKit
 import ZaberCore
 
-/// Zapisuje jeden soubor po sekundových částech, aby po pádu zůstal čitelný. Volá se jen z jedné fronty.
+/// Writes one file in one-second parts so it stays readable after a crash. Called from a single queue only.
 nonisolated final class SampleWriter {
     private let writer: AVAssetWriter
     private let video: AVAssetWriterInput
@@ -13,7 +13,7 @@ nonisolated final class SampleWriter {
     private(set) var start: CMTime?
     private var last = CMTime.invalid
     private var lastPicture: CVPixelBuffer?
-    /// Snímky, které kodek nestihl přijmout.
+    /// Frames the codec didn't manage to accept.
     private(set) var dropped = 0
 
     init(url: URL, width: Int, height: Int, system hasSystem: Bool = false, microphone hasMicrophone: Bool = false) throws {
@@ -28,20 +28,20 @@ nonisolated final class SampleWriter {
         func audio(_ channels: Int) -> AVAssetWriterInput {
             AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48000, AVNumberOfChannelsKey: channels, AVEncoderBitRateKey: 96000 * channels])
         }
-        // Pořadí stop je pevné, editor podle něj pozná zvuk Macu a mikrofon.
+        // The track order is fixed, the editor uses it to tell Mac audio from the microphone.
         system = hasSystem ? audio(2) : nil
         microphone = hasMicrophone ? audio(1) : nil
         for input in [video, system, microphone].compactMap(\.self) {
             input.expectsMediaDataInRealTime = true
-            guard writer.canAdd(input) else { throw MovieError.exportFailed("formát záznamu není podporovaný") }
+            guard writer.canAdd(input) else { throw MovieError.exportFailed(L("the recording format isn't supported")) }
             writer.add(input)
         }
-        guard writer.startWriting() else { throw writer.error ?? MovieError.exportFailed("soubor nejde vytvořit") }
+        guard writer.startWriting() else { throw writer.error ?? MovieError.exportFailed(L("the file can't be created")) }
     }
 
     var error: (any Error)? { writer.status == .failed ? writer.error : nil }
 
-    /// Začátek určí první snímek, nebo ho předepíše jiný zápis, aby byly časy společné.
+    /// The start is set by the first frame, or dictated by another writer so that the times are shared.
     func begin(at time: CMTime) {
         guard start == nil else { return }
         start = time
@@ -52,13 +52,13 @@ nonisolated final class SampleWriter {
         begin(at: time)
         guard let start, time >= start, writer.status == .writing else { return }
         lastPicture = picture
-        // Změna může dorazit až po zopakovaném snímku s pozdějším časem; ztratit se nesmí, jen se posune těsně za něj.
+        // A change may arrive only after a repeated frame with a later time; it must not be lost, so it is just moved right after it.
         let time = last.isValid && time <= last ? last + CMTime(value: 1, timescale: 240) : time
         guard video.isReadyForMoreMediaData else { dropped += 1; return }
         if adaptor.append(picture, withPresentationTime: time) { last = time }
     }
 
-    /// Obraz, který se nemění, systém neposílá. Bez opakování by čekal i zápis zvuku.
+    /// The system doesn't send a picture that isn't changing. Without repeating it, writing the sound would wait too.
     func repeatPicture(at time: CMTime) {
         guard let lastPicture, last.isValid, (time - last).seconds > 0.4 else { return }
         append(picture: lastPicture, at: time)
@@ -82,25 +82,25 @@ nonisolated final class SampleWriter {
         writer.endSession(atSourceTime: max(time, start))
         nonisolated(unsafe) let writer = writer
         await writer.finishWriting()
-        if writer.status != .completed { throw writer.error ?? MovieError.exportFailed("soubor nejde dokončit") }
+        if writer.status != .completed { throw writer.error ?? MovieError.exportFailed(L("the file can't be completed")) }
     }
 }
 
-/// Nahrává obraz, zvuk, kameru a polohu myši do rozdělané položky knihovny.
+/// Records the picture, sound, camera and mouse position into a draft library item.
 nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     struct Options: Sendable {
         var width: Int, height: Int
-        /// Část obrazovky v bodech; `nil` znamená celý zdroj.
+        /// Part of the screen in points; `nil` means the whole source.
         var area: CGRect?
         var systemAudio = false, microphone = false
         var camera: String?
         var tracksWindow: CGWindowID?
-        /// Oblast záběru v globálních souřadnicích s počátkem vlevo nahoře.
+        /// The captured area in global coordinates with the origin at the top left.
         var region: CGRect
     }
 
-    // Veškerý stav patří této frontě.
-    private let queue = DispatchQueue(label: "cz.local.zaber.nahravani", qos: .userInitiated)
+    // All state belongs to this queue.
+    private let queue = DispatchQueue(label: "cz.local.zaber.recording", qos: .userInitiated)
     private let writer: SampleWriter
     private var cameraWriter: SampleWriter?
     private let stream: SCStream
@@ -114,7 +114,7 @@ nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelega
     private var clicks = CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)
     private var lastSample: CursorTrack.Sample?, lastWritten: CursorTrack.Sample?
     private var stopped = false
-    /// Kdy zdroj sám skončil; za tímto okamžikem by byl jen zamrzlý obraz.
+    /// When the source ended by itself; past this moment there would only be a frozen picture.
     private var endedAt: CMTime?
     private let onFailure: @Sendable (any Error) -> Void
 
@@ -150,7 +150,7 @@ nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelega
     }
 
     private var relay: Relay?
-    /// SCStream chce delegáta už při vzniku, kdy nahrávání ještě není hotové.
+    /// SCStream wants its delegate at creation, when the recording isn't ready yet.
     private final class Relay: NSObject, SCStreamDelegate, @unchecked Sendable {
         weak var target: ScreenRecorder?
         func stream(_ stream: SCStream, didStopWithError error: any Error) { target?.fail(error) }
@@ -177,7 +177,7 @@ nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelega
     static var now: CMTime { CMClockGetTime(CMClockGetHostTimeClock()) }
 
     func start() async throws {
-        // Kamera se rozbíhá nejdéle, začíná proto první.
+        // The camera takes the longest to start, so it goes first.
         if let session { await withCheckedContinuation { done in queue.async { session.startRunning(); done.resume() } } }
         do { try await stream.startCapture() } catch { session?.stopRunning(); throw error }
         queue.async { [self] in
@@ -199,10 +199,10 @@ nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelega
         return timer
     }
 
-    /// Ukončí nahrávání a počká, až jsou soubory celé.
+    /// Stops recording and waits until the files are complete.
     func stop() async throws {
         let end = queue.sync { endedAt } ?? Self.now
-        try? await stream.stopCapture()   // Zdroj už mohl skončit sám, soubor se dokončí i tak.
+        try? await stream.stopCapture()   // The source may have ended by itself already, the file is completed anyway.
         session?.stopRunning()
         await withCheckedContinuation { done in
             queue.async { [self] in
@@ -213,13 +213,13 @@ nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelega
                 done.resume()
             }
         }
-        // Bez kamery nahrávka pořád dává smysl.
+        // Even without the camera the recording still makes sense.
         try? await cameraWriter?.finish(at: end)
         try await writer.finish(at: end)
     }
 
     var droppedFrames: Int { queue.sync { writer.dropped } }
-    /// Okamžik, od kterého se počítá čas záznamu.
+    /// The moment from which recording time is counted.
     var startTime: CMTime? { queue.sync { writer.start } }
 
     private func fail(_ error: any Error) {
@@ -232,7 +232,7 @@ nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelega
         }
     }
 
-    // MARK: Obraz a zvuk
+    // MARK: Picture and sound
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard sample.isValid else { return }
@@ -254,7 +254,7 @@ nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelega
         cameraWriter.append(picture: picture, at: CMSyncConvertTime(sample.presentationTimeStamp, from: clock, to: CMClockGetHostTimeClock()))
     }
 
-    // MARK: Myš
+    // MARK: Mouse
 
     private func samplePointer() {
         guard !stopped, let start = writer.start, let location = CGEvent(source: nil)?.location else { return }
@@ -265,7 +265,7 @@ nonisolated final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelega
         clicks = count
         let sample = CursorTrack.Sample(time: (Self.now - start).seconds, x: (location.x - region.minX) / region.width, y: (location.y - region.minY) / region.height, click: click)
         if let last = lastWritten, last.x == sample.x, last.y == sample.y, !click { lastSample = sample; return }
-        // Po klidu se zapíše i jeho konec, jinak by se kurzor sunul celou přestávku.
+        // After a pause its end is written too, otherwise the cursor would drift for the whole break.
         if let lastSample, lastSample != lastWritten { write(lastSample) }
         write(sample)
         lastSample = sample
@@ -287,11 +287,11 @@ enum RecordingError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .camera: "Kameru se nepodařilo spustit. Zkontrolujte, jestli ji nepoužívá jiná aplikace."
-        case .cameraMissing: "Není připojená žádná kamera. Připojte ji, nebo kameru před nahráváním vypněte."
-        case .microphoneDenied: "Záběr nemá povolený mikrofon. Povolte ho v Nastavení systému › Soukromí a zabezpečení › Mikrofon, nebo ho před nahráváním vypněte."
-        case .cameraDenied: "Záběr nemá povolenou kameru. Povolte ji v Nastavení systému › Soukromí a zabezpečení › Kamera, nebo ji před nahráváním vypněte."
-        case .interrupted(let reason): "Nahrávání se zastavilo (\(reason)). Všechno do té chvíle je v knihovně."
+        case .camera: L("The camera couldn't be started. Check whether another app is using it.")
+        case .cameraMissing: L("No camera is connected. Connect one, or turn the camera off before recording.")
+        case .microphoneDenied: L("Záběr doesn't have microphone access. Allow it in System Settings › Privacy & Security › Microphone, or turn the microphone off before recording.")
+        case .cameraDenied: L("Záběr doesn't have camera access. Allow it in System Settings › Privacy & Security › Camera, or turn the camera off before recording.")
+        case .interrupted(let reason): L("Recording stopped (\(reason)). Everything up to that point is in the library.")
         }
     }
 }

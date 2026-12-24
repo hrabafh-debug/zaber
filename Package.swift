@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Zaber",
-    defaultLocalization: "cs",
+    defaultLocalization: "en",
     platforms: [.macOS(.v15)],
     targets: [
         .target(name: "ZaberCore"),

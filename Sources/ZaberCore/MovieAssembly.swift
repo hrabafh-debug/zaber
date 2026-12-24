@@ -3,14 +3,14 @@ import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Zdroje jednoho videa: nahrávka s volitelnou kamerou, nebo jediný obrázek.
+/// Sources of one video: a recording with an optional camera, or a single image.
 public struct MovieSource: Sendable {
     public var screen: URL?
     public var camera: URL?
     public var cursor: CursorTrack
     public var still: CGImage?
     public var size: CGSize
-    /// Délka záznamu; u obrázku nejdelší možné video.
+    /// Length of the recording; for an image, the longest possible video.
     public var duration: Double
 
     public init(screen: URL?, camera: URL? = nil, cursor: CursorTrack = CursorTrack(samples: []), still: CGImage? = nil, size: CGSize, duration: Double) {
@@ -29,16 +29,16 @@ public enum MovieError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .noVideo: "V nahrávce není žádný obraz."
-        case .cannotRead: "Nahrávku se nepodařilo přečíst. Soubor je poškozený nebo chybí."
-        case .exportFailed(let reason): "Video se nepodařilo vytvořit: \(reason)"
+        case .noVideo: L("The recording contains no video.")
+        case .cannotRead: L("The recording couldn't be read. The file is damaged or missing.")
+        case .exportFailed(let reason): L("The video couldn't be created: \(reason)")
         }
     }
 }
 
-/// Sestavené video připravené k přehrání i exportu.
+/// An assembled video ready for playback and export.
 public struct MovieAssembly: @unchecked Sendable {
-    // Po sestavení se nic z toho nemění, sdílet mezi vlákny je proto bezpečné.
+    // None of this changes after assembly, so sharing it between threads is safe.
     public let composition: AVComposition
     public let videoComposition: AVVideoComposition
     public let audioMix: AVAudioMix
@@ -68,7 +68,7 @@ public struct MovieAssembly: @unchecked Sendable {
                 let asset = AVURLAsset(url: camera)
                 if let track = try? await asset.loadTracks(withMediaType: .video).first {
                     cameraTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: 2)
-                    // Stopa svůj soubor nedrží, bez něj by vložení selhalo.
+                    // The track doesn't hold on to its file, and inserting would fail without it.
                     if let cameraTrack { try await insert(track, into: cameraTrack, project: project) }
                     withExtendedLifetime(asset) {}
                 }
@@ -95,7 +95,7 @@ public struct MovieAssembly: @unchecked Sendable {
                              audioMix: mix.copy() as! AVAudioMix, size: renderer.size)
     }
 
-    /// Vloží ponechané úseky. Stopa může začínat později nebo končit dřív než obraz, mezera zůstane prázdná.
+    /// Inserts the kept segments. A track may start later or end sooner than the picture, the gap stays empty.
     private static func insert(_ track: AVAssetTrack, into target: AVMutableCompositionTrack, project: MovieProject) async throws {
         let available = try await track.load(.timeRange)
         for (index, segment) in project.segments.enumerated() {
@@ -144,7 +144,7 @@ final class MovieCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     }
 }
 
-/// Prázdné video, které animovanému obrázku dává čas. Vytvoří se jednou a zůstane mezi dočasnými soubory.
+/// An empty video that gives an animated image its time. Created once and kept among temporary files.
 enum Carrier {
     static func url() async throws -> URL { try await maker.url() }
     private static let maker = Maker()
@@ -160,14 +160,14 @@ enum Carrier {
         }
 
         private static func make() async throws -> URL {
-            let url = FileManager.default.temporaryDirectory.appending(path: "zaber-nosic-\(UUID().uuidString).mov")
+            let url = FileManager.default.temporaryDirectory.appending(path: "zaber-carrier-\(UUID().uuidString).mov")
             let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
             let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
             writer.add(input)
             var buffer: CVPixelBuffer?
             CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &buffer)
-            guard let buffer, writer.startWriting() else { throw MovieError.exportFailed(writer.error?.localizedDescription ?? "nejde zapsat dočasný soubor") }
+            guard let buffer, writer.startWriting() else { throw MovieError.exportFailed(writer.error?.localizedDescription ?? L("a temporary file can't be written")) }
             writer.startSession(atSourceTime: .zero)
             for second in 0...Int(MovieSource.longestStill) {
                 while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)) }
@@ -176,7 +176,7 @@ enum Carrier {
             input.markAsFinished()
             writer.endSession(atSourceTime: CMTime(value: Int64(MovieSource.longestStill), timescale: 1))
             await writer.finishWriting()
-            guard writer.status == .completed else { throw MovieError.exportFailed(writer.error?.localizedDescription ?? "nejde zapsat dočasný soubor") }
+            guard writer.status == .completed else { throw MovieError.exportFailed(writer.error?.localizedDescription ?? L("a temporary file can't be written")) }
             return url
         }
     }
@@ -185,19 +185,19 @@ enum Carrier {
 public enum MovieExport {
     public enum Format: Sendable, Hashable { case mp4, gif }
 
-    /// Vytvoří soubor stranou a na místo ho přesune až hotový.
+    /// Creates the file aside and moves it into place only when finished.
     public static func write(project: MovieProject, source: MovieSource, format: Format, maxSide: CGFloat, to url: URL,
                              progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
-        // Na stejném disku jako cíl, mezi disky soubor vyměnit nejde.
+        // On the same disk as the destination, a file can't be swapped between disks.
         let folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
         let temporary = folder.appending(path: "zaber-export-\(UUID().uuidString).\(format == .mp4 ? "mp4" : "gif")")
         defer { try? FileManager.default.removeItem(at: folder) }
         switch format {
         case .mp4:
             let assembly = try await MovieAssembly.make(project: project, source: source, maxSide: maxSide)
-            // H.264 přehraje všechno, větší rozměry ale zvládne až HEVC.
+            // Everything plays H.264, but only HEVC can handle larger dimensions.
             let preset = max(assembly.size.width, assembly.size.height) <= 2560 ? AVAssetExportPresetHighestQuality : AVAssetExportPresetHEVCHighestQuality
-            guard let session = AVAssetExportSession(asset: assembly.composition, presetName: preset) else { throw MovieError.exportFailed("formát není k dispozici") }
+            guard let session = AVAssetExportSession(asset: assembly.composition, presetName: preset) else { throw MovieError.exportFailed(L("the format isn't available")) }
             session.videoComposition = assembly.videoComposition
             session.audioMix = assembly.audioMix
             session.shouldOptimizeForNetworkUse = true
@@ -225,7 +225,7 @@ public enum MovieExport {
         for index in 0..<count {
             try Task.checkCancellation()
             let image = try await generator.image(at: CMTime(value: Int64(index), timescale: Int32(gifRate))).image
-            // GIF umí jen setiny sekundy; zaokrouhlení se střídá, aby délka seděla.
+            // GIF only knows hundredths of a second; rounding alternates so that the length matches.
             let start = (Double(index) * 100 / gifRate).rounded(), end = (Double(index + 1) * 100 / gifRate).rounded()
             let gif = try writer ?? GIFWriter(url: url, width: image.width, height: image.height)
             writer = gif

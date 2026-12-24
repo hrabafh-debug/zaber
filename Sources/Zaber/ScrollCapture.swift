@@ -4,15 +4,15 @@ import SwiftUI
 import Synchronization
 import ZaberCore
 
-/// Sbírá snímky vybrané oblasti, zatímco uživatel roluje, a skládá z nich dlouhou stránku.
+/// Collects frames of the selected area while the user scrolls and assembles a long page from them.
 nonisolated final class ScrollFrames: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     struct Progress: Sendable { let height: Int, isLost: Bool, isFull: Bool }
 
-    // Skládání patří jen této frontě.
-    private let queue = DispatchQueue(label: "cz.local.zaber.rolovani", qos: .userInitiated)
+    // Stitching belongs to this queue only.
+    private let queue = DispatchQueue(label: "cz.local.zaber.scroll", qos: .userInitiated)
     private var stitcher = Stitcher()
-    // Příjem nesmí čekat na skládání: zahozený poslední snímek by systém znovu neposlal, dokud se obraz nezmění.
-    private let input = DispatchQueue(label: "cz.local.zaber.rolovani.prijem", qos: .userInitiated)
+    // Receiving must not wait for stitching: the system wouldn't send a dropped last frame again until the picture changes.
+    private let input = DispatchQueue(label: "cz.local.zaber.scroll.input", qos: .userInitiated)
     private let newest = Mutex<CGImage?>(nil)
     private var stream: SCStream?
     private let onProgress: @Sendable (Progress) -> Void
@@ -38,12 +38,12 @@ nonisolated final class ScrollFrames: NSObject, SCStreamOutput, SCStreamDelegate
         self.stream = stream
     }
 
-    /// - Returns: složený obraz a jestli konec chybí, protože se poslední snímek nepodařilo napojit.
+    /// - Returns: the assembled image and whether the end is missing because the last frame couldn't be joined.
     func finish() async -> (image: CGImage, isLost: Bool)? {
         try? await stream?.stopCapture()
         stream = nil
         return await withCheckedContinuation { done in
-            // Nejdřív doběhne příjem a pak skládání.
+            // Receiving finishes first, then stitching.
             input.async { [self] in queue.async { [self] in done.resume(returning: stitcher.image().map { ($0, stitcher.isLost) }) } }
         }
     }
@@ -61,7 +61,7 @@ nonisolated final class ScrollFrames: NSObject, SCStreamOutput, SCStreamDelegate
                                           bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
                   let image = context.makeImage() else { return }
             let isWaiting = newest.withLock { stored in defer { stored = image }; return stored != nil }
-            // Čekající snímek nahradil novější, úloha pro něj už běží.
+            // A newer frame replaced the waiting one, a task for it is already running.
             if !isWaiting { queue.async { [self] in stitch() } }
         }
     }
@@ -75,7 +75,7 @@ nonisolated final class ScrollFrames: NSObject, SCStreamOutput, SCStreamDelegate
     }
 }
 
-/// Panel u vybrané oblasti s pokynem a tlačítkem Hotovo.
+/// Panel next to the selected area with an instruction and a Done button.
 @Observable
 final class ScrollCapture {
     private(set) var height = 0
@@ -85,7 +85,7 @@ final class ScrollCapture {
     @ObservationIgnored private var frames: ScrollFrames?
     @ObservationIgnored private var done: CheckedContinuation<Bool, Never>?
 
-    /// Vrátí složený snímek, `nil` po zrušení.
+    /// Returns the assembled screenshot, `nil` when cancelled.
     func run(area: CGRect, screen: NSScreen, hidden: Set<CGWindowID>) async throws -> (image: CGImage, scale: Double, isLost: Bool)? {
         let origin = CGPoint(x: screen.frame.minX + area.minX, y: screen.frame.maxY - area.maxY)
         showBorder(CGRect(origin: origin, size: area.size))
@@ -95,13 +95,13 @@ final class ScrollCapture {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == screen.displayID }) else { throw CaptureError.noDisplay }
         let own = hidden.union(panels.map { CGWindowID($0.windowNumber) })
-        // Dál už se nemění, jen se předá proudu.
+        // It doesn't change after this, it is only handed over to the stream.
         nonisolated(unsafe) let filter = SCContentFilter(display: display, excludingWindows: content.windows.filter { own.contains($0.windowID) })
         let scale = Double(filter.pointPixelScale)
         let frames = ScrollFrames { [weak self] progress in
             Task { @MainActor in self?.update(progress) }
         } onFailure: { [weak self] _ in
-            // Co je složené, zůstane.
+            // What has been assembled stays.
             Task { @MainActor in self?.end(true) }
         }
         self.frames = frames
@@ -130,7 +130,7 @@ final class ScrollCapture {
 
     private func showBorder(_ area: CGRect) {
         let border = panel(area.insetBy(dx: -3, dy: -3))
-        // Rolování i kliknutí musí projít do okna pod ním.
+        // Scrolling and clicks have to reach the window underneath.
         border.ignoresMouseEvents = true
         border.contentView = NSHostingView(rootView: Rectangle().strokeBorder(Palette.light, lineWidth: 3))
         border.orderFrontRegardless()
@@ -138,7 +138,7 @@ final class ScrollCapture {
 
     private func showControls(near area: CGRect, on screen: NSScreen) {
         let size = CGSize(width: 400, height: 76), visible = screen.visibleFrame
-        // Pod oblast, když se nevejde, tak nad ni, jinak dovnitř ke spodnímu okraji.
+        // Below the area, above it if it doesn't fit, otherwise inside at the bottom edge.
         let y = area.minY - size.height - 12 >= visible.minY ? area.minY - size.height - 12
             : area.maxY + size.height + 12 <= visible.maxY ? area.maxY + 12 : visible.minY + 12
         let x = min(max(area.midX - size.width / 2, visible.minX + 8), visible.maxX - size.width - 8)
@@ -159,8 +159,8 @@ private struct ScrollBar: View {
                 Text(detail).font(.callout).monospacedDigit().foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            Button("Zrušit") { model.end(false) }.buttonStyle(GlassButtonStyle())
-            Button("Hotovo") { model.end(true) }.buttonStyle(GlossyButtonStyle())
+            Button("Cancel") { model.end(false) }.buttonStyle(GlassButtonStyle())
+            Button("Done") { model.end(true) }.buttonStyle(GlossyButtonStyle())
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
@@ -171,12 +171,12 @@ private struct ScrollBar: View {
     }
 
     private var title: String {
-        if model.isFull { return "Víc už se nevejde" }
-        return model.isLost ? "Vraťte se kousek zpět" : "Pomalu rolujte dolů"
+        if model.isFull { return L("No more will fit") }
+        return model.isLost ? L("Go back a little") : L("Scroll down slowly")
     }
 
     private var detail: String {
-        if model.isLost, !model.isFull { return "Tuhle část nejde bezpečně napojit." }
-        return model.height == 0 ? "Snímek se skládá sám." : "Zatím \(model.height) px"
+        if model.isLost, !model.isFull { return L("This part can't be joined reliably.") }
+        return model.height == 0 ? L("The screenshot assembles itself.") : L("\(model.height) px so far")
     }
 }

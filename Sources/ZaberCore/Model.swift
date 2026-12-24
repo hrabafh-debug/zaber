@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Barva v sRGB, nezávislá na AppKitu a uložitelná do JSON.
+/// A color in sRGB, independent of AppKit and storable in JSON.
 public struct RGBA: Codable, Hashable, Sendable {
     public var r, g, b, a: Double
 
@@ -19,7 +19,7 @@ public struct RGBA: Codable, Hashable, Sendable {
 
     public var cgColor: CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: a) }
 
-    /// Světlá barva potřebuje tmavý text a naopak.
+    /// A light color needs dark text and vice versa.
     public var isLight: Bool { 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.6 }
 
     public func withAlpha(_ alpha: Double) -> RGBA { RGBA(r, g, b, alpha) }
@@ -32,12 +32,12 @@ public struct Annotation: Codable, Identifiable, Hashable, Sendable {
 
     public var id: UUID
     public var kind: Kind
-    /// Počátek a konec tažení v pixelech originálu, počátek vlevo nahoře.
-    /// U textu je `start` levý horní roh, u čísla kroku střed.
+    /// Start and end of the drag in pixels of the original, origin at the top left.
+    /// For text, `start` is the top left corner, for a step number it is the center.
     public var start: CGPoint
     public var end: CGPoint
     public var color: RGBA
-    /// Tloušťka čáry v pixelech originálu; odvozuje se z ní i velikost textu a čísla.
+    /// Line thickness in pixels of the original; the size of text and numbers is derived from it too.
     public var width: CGFloat
     public var text: String
 
@@ -49,7 +49,7 @@ public struct Annotation: Codable, Identifiable, Hashable, Sendable {
         self.color = color; self.width = width; self.text = text
     }
 
-    /// Obdélník mezi oběma body bez ohledu na směr tažení.
+    /// The rectangle between both points regardless of the drag direction.
     public var rect: CGRect {
         CGRect(
             x: min(start.x, end.x), y: min(start.y, end.y),
@@ -69,7 +69,7 @@ public struct Annotation: Codable, Identifiable, Hashable, Sendable {
 public enum Background: Codable, Hashable, Sendable {
     case none
     case solid(RGBA)
-    /// Lineární přechod shora vlevo dolů vpravo.
+    /// A linear gradient from the top left to the bottom right.
     case gradient([RGBA])
 }
 
@@ -89,11 +89,11 @@ public enum AspectRatio: String, Codable, CaseIterable, Sendable {
 
 public struct FrameStyle: Codable, Hashable, Sendable {
     public var background: Background
-    /// Podíl delší strany snímku, 0–0,25.
+    /// Fraction of the screenshot's longer side, 0–0.25.
     public var padding: Double
-    /// Podíl kratší strany snímku, 0–0,1.
+    /// Fraction of the screenshot's shorter side, 0–0.1.
     public var cornerRadius: Double
-    /// Síla stínu 0–1.
+    /// Shadow strength 0–1.
     public var shadow: Double
     public var aspect: AspectRatio
 
@@ -119,7 +119,7 @@ public struct EditDocument: Codable, Hashable, Sendable {
         self.style = style; self.crop = crop; self.annotations = annotations
     }
 
-    /// Další volné číslo kroku.
+    /// The next free step number.
     public var nextStep: Int {
         (annotations.filter { $0.kind == .step }.compactMap { Int($0.text) }.max() ?? 0) + 1
     }
@@ -129,16 +129,16 @@ public struct ShotItem: Codable, Identifiable, Hashable, Sendable {
     public enum Source: String, Codable, Sendable { case area, window, screen, imported, scroll, web, recording }
 
     public let id: UUID
-    /// Pořadové číslo políčka; mazáním ostatních snímků se nemění.
+    /// Sequence number of the item; it doesn't change when other screenshots are deleted.
     public let number: Int
     public var name: String
     public let createdAt: Date
     public let source: Source
     public let pixelWidth: Int
     public let pixelHeight: Int
-    /// Kolik pixelů připadá na jeden bod obrazovky.
+    /// How many pixels there are per screen point.
     public let scale: Double
-    /// Délka nahrávky v sekundách; obrázky ji nemají.
+    /// Length of the recording in seconds; images don't have one.
     public let duration: Double?
 
     public init(id: UUID = UUID(), number: Int, name: String, createdAt: Date, source: Source,

@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var editors: [UUID: EditorWindow] = [:]
     private var movies: [UUID: MovieWindow] = [:]
     private var opening: Set<UUID> = []
-    /// Zavřené editory, které ještě ukládají.
+    /// Closed editors that are still saving.
     private var closing: [EditorModel] = []
     private var closingMovies: [MovieModel] = []
     private var statusItem: NSStatusItem?
@@ -36,8 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.capture = { [weak self] kind in self?.capture(kind, fromLibrary: true) }
         model.reportError = { [weak self] title, error in self?.report(title, error) }
         model.asksToDiscard = { [weak self] error in
-            self?.ask("Nedokončenou nahrávku se nepodařilo obnovit", "\(error.localizedDescription) Když ji ponecháte, Záběr to při dalším spuštění zkusí znovu.",
-                      keep: "Ponechat", discard: "Přesunout do Koše") ?? false
+            self?.ask(L("The unfinished recording couldn't be recovered"), L("\(error.localizedDescription) If you keep it, Záběr will try again the next time it opens."),
+                      keep: L("Keep"), discard: L("Move to Trash")) ?? false
         }
         model.hasPermission = Capture.hasPermission
         model.section = .home
@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         recording.onStateChange = { [weak self] in
             guard let self else { return }
             rebuildMenus()
-            // I po chybě se okno musí vrátit.
+            // The window has to come back even after an error.
             if !recording.isActive { restoreLibrary() }
         }
         recording.onFinished = { [weak self] item, screen in
@@ -102,10 +102,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func discardsExport() -> Bool {
-        ask("Video se ještě ukládá", "Když teď skončíte, soubor nevznikne.", keep: "Pokračovat v ukládání", discard: "Zahodit video")
+        ask(L("The video is still being saved"), L("If you quit now, the file won't be created."), keep: L("Keep Saving"), discard: L("Discard Video"))
     }
 
-    // MARK: Okna
+    // MARK: Windows
 
     @objc private func showLibrary(_ sender: Any?) {
         NSApp.setActivationPolicy(.regular)
@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         guard notification.object as? NSWindow === libraryWindow else { return }
         model.hasPermission = Capture.hasPermission
-        // Snímek mohl mezitím přibýt nebo se vrátit z Koše.
+        // The screenshot may have been added or put back from the Trash in the meantime.
         if model.isLoaded { Task { await model.reload() } }
     }
 
@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 closingMovies.removeAll { $0 === window.model }
             }
         }
-        // Bez otevřených oken stačí ikona v liště.
+        // With no windows open, the menu bar icon is enough.
         let closing = notification.object as? NSWindow
         let remaining: [NSWindow] = [libraryWindow, settingsWindow] + Array(editors.values) + Array(movies.values)
         if !remaining.contains(where: { $0 !== closing && ($0.isVisible || $0.isMiniaturized) }) {
@@ -160,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let source = try await model.store.movieSource(item)
                 var project = try await model.store.movie(item.id)
                 if project == nil {
-                    // Rozpohybovaný snímek začíná se svým vzhledem a krátkým pohybem.
+                    // An animated screenshot starts with its own style and a short motion.
                     project = MovieProject(duration: item.duration ?? 6, style: try await model.store.document(item.id).style)
                     if item.duration == nil { project?.motion = .float }
                 }
@@ -175,16 +175,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate()
             } catch {
-                report("Nahrávku se nepodařilo otevřít", error)
+                report(L("The recording couldn't be opened"), error)
             }
         }
     }
 
-    /// Otevřený editor videa musí převzít úpravy snímku, hlavně nová rozostření.
+    /// An open video editor has to pick up screenshot edits, new blurs above all.
     private func refreshMovie(_ item: ShotItem) {
         guard let movie = movies[item.id]?.model else { return }
         Task {
-            do { movie.replace(try await model.store.movieSource(item)) } catch { report("Úpravy snímku se nepodařilo přenést do videa", error) }
+            do { movie.replace(try await model.store.movieSource(item)) } catch { report(L("The screenshot edits couldn't be carried over to the video"), error) }
         }
     }
 
@@ -201,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             do {
                 let image = try await model.store.image(item.id)
                 let document = try await model.store.document(item.id)
-                // Název se mohl mezitím změnit.
+                // The name may have changed in the meantime.
                 let item = model.items.first { $0.id == item.id } ?? item
                 let editor = EditorModel(item: item, image: image, document: document, store: model.store)
                 editor.reportError = model.reportError
@@ -216,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 window.makeKeyAndOrderFront(nil)
                 NSApp.activate()
             } catch {
-                report("Snímek se nepodařilo otevřít", error)
+                report(L("The screenshot couldn't be opened"), error)
             }
         }
     }
@@ -226,12 +226,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.alertStyle = .warning
         alert.messageText = title
         alert.informativeText = error.localizedDescription
-        alert.addButton(withTitle: "Zavřít")
+        alert.addButton(withTitle: L("Close"))
         NSApp.activate()
         alert.runModal()
     }
 
-    /// - Returns: `true`, když uživatel zvolil zahození.
+    /// - Returns: `true` when the user chose to discard.
     private func ask(_ title: String, _ text: String, keep: String, discard: String) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -243,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    // MARK: Snímání
+    // MARK: Capturing
 
     @objc private func captureArea(_ sender: Any?) { capture(.area) }
     @objc private func captureWindow(_ sender: Any?) { capture(.window) }
@@ -251,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func captureScroll(_ sender: Any?) { capture(.scroll) }
     @objc private func toggleRecording(_ sender: Any?) { capture(.recording) }
 
-    /// Knihovna, ze které se snímání spustilo, by jinak byla v záběru.
+    /// Otherwise the library the capture was started from would be in the picture.
     private var libraryWasOpen = false
 
     private func hideLibrary() async {
@@ -292,7 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                           let target = NSScreen.screens.first(where: { $0.displayID == id }),
                           let result = try await ScrollCapture().run(area: rect, screen: target, hidden: hidden) else { return }
                     if let item = await model.add(result.image, source: .scroll, scale: result.scale) { quickPanels.show(item, on: target) }
-                    if result.isLost { model.notice = "Konec dlouhé stránky se nepodařilo bezpečně napojit, ve snímku proto chybí. Zkuste rolovat pomaleji." }
+                    if result.isLost { model.notice = L("The end of the long page couldn't be joined reliably, so it's missing from the screenshot. Try scrolling more slowly.") }
                     return
                 }
                 if kind == .screen {
@@ -314,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
                 if let item { quickPanels.show(item, on: screen) }
             } catch {
-                report("Snímek se nepodařilo pořídit", error)
+                report(L("The screenshot couldn't be taken"), error)
             }
         }
     }
@@ -338,19 +338,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !taken.isEmpty else { return }
         struct Taken: LocalizedError {
             let labels: String
-            var errorDescription: String? { "Má ji macOS nebo jiná aplikace: \(labels). Jinou zkratku zvolíte v Nastavení, snímat jde i z ikony v horní liště." }
+            var errorDescription: String? { L("macOS or another app is using it: \(labels). You can choose a different shortcut in Settings, or capture from the menu bar icon.") }
         }
         let labels = taken.map { model.shortcut($0).label }.joined(separator: ", ")
-        Task { report("Některá zkratka není dostupná", Taken(labels: labels)) }
+        Task { report(L("A shortcut isn't available"), Taken(labels: labels)) }
     }
 
-    // MARK: Nabídky
+    // MARK: Menus
 
     @objc private func importImages(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = true
-        panel.prompt = "Importovat"
+        panel.prompt = L("Import")
         NSApp.activate()
         guard panel.runModal() == .OK else { return }
         showLibrary(nil)
@@ -367,7 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .recording: #selector(toggleRecording)
             }
             let shortcut = model.shortcut(kind)
-            let item = NSMenuItem(title: kind == .recording ? (recording.isActive ? "Ukončit nahrávání" : "Spustit nahrávání") : kind.title, action: action, keyEquivalent: shortcut.key.lowercased())
+            let item = NSMenuItem(title: kind == .recording ? (recording.isActive ? L("Stop Recording") : L("Start Recording")) : kind.title, action: action, keyEquivalent: shortcut.key.lowercased())
             item.keyEquivalentModifierMask = shortcut.flags
             item.target = self
             return item
@@ -388,18 +388,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateStatusItem() {
         guard let status = statusItem else { return }
-        let image = recording.isActive ? NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Záběr nahrává")
+        let image = recording.isActive ? NSImage(systemSymbolName: "record.circle", accessibilityDescription: L("Záběr is recording"))
             : NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "Záběr")
         image?.isTemplate = true
         status.button?.image = image
         let menu = NSMenu()
         captureItems().forEach(menu.addItem)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Otevřít knihovnu", action: #selector(showLibrary), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Importovat obrázky…", action: #selector(importImages), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Nastavení…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: L("Open Library"), action: #selector(showLibrary), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("Import Images…"), action: #selector(importImages), keyEquivalent: "").target = self
+        menu.addItem(withTitle: L("Settings…"), action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Ukončit Záběr", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        menu.addItem(withTitle: L("Quit Záběr"), action: #selector(NSApplication.terminate), keyEquivalent: "q")
         status.menu = menu
     }
 
@@ -413,46 +413,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             main.addItem(item)
         }
         add("Záběr") {
-            $0.addItem(withTitle: "O aplikaci Záběr", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+            $0.addItem(withTitle: L("About Záběr"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
             $0.addItem(.separator())
-            $0.addItem(withTitle: "Nastavení…", action: #selector(showSettings), keyEquivalent: ",").target = self
+            $0.addItem(withTitle: L("Settings…"), action: #selector(showSettings), keyEquivalent: ",").target = self
             $0.addItem(.separator())
-            $0.addItem(withTitle: "Skrýt Záběr", action: #selector(NSApplication.hide), keyEquivalent: "h")
-            $0.addItem(withTitle: "Ukončit Záběr", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+            $0.addItem(withTitle: L("Hide Záběr"), action: #selector(NSApplication.hide), keyEquivalent: "h")
+            $0.addItem(withTitle: L("Quit Záběr"), action: #selector(NSApplication.terminate), keyEquivalent: "q")
         }
-        add("Soubor") { menu in
+        add(L("File")) { menu in
             captureItems().forEach(menu.addItem)
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Importovat obrázky…", action: #selector(importImages), keyEquivalent: "o").target = self
-            menu.addItem(withTitle: "Uložit jako…", action: #selector(EditorWindow.saveDocumentAs), keyEquivalent: "s")
+            menu.addItem(withTitle: L("Import Images…"), action: #selector(importImages), keyEquivalent: "o").target = self
+            menu.addItem(withTitle: L("Save As…"), action: #selector(EditorWindow.saveDocumentAs), keyEquivalent: "s")
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Zavřít okno", action: #selector(NSWindow.performClose), keyEquivalent: "w")
+            menu.addItem(withTitle: L("Close Window"), action: #selector(NSWindow.performClose), keyEquivalent: "w")
         }
-        add("Úpravy") {
-            $0.addItem(withTitle: "Zpět", action: #selector(EditorWindow.undo), keyEquivalent: "z")
-            $0.addItem(withTitle: "Znovu", action: #selector(EditorWindow.redo), keyEquivalent: "Z")
+        add(String(localized: "menu.edit", defaultValue: "Edit")) {
+            $0.addItem(withTitle: L("Undo"), action: #selector(EditorWindow.undo), keyEquivalent: "z")
+            $0.addItem(withTitle: L("Redo"), action: #selector(EditorWindow.redo), keyEquivalent: "Z")
             $0.addItem(.separator())
-            $0.addItem(withTitle: "Vyjmout", action: #selector(NSText.cut), keyEquivalent: "x")
-            $0.addItem(withTitle: "Kopírovat", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-            $0.addItem(withTitle: "Vložit", action: #selector(NSText.paste), keyEquivalent: "v")
-            $0.addItem(withTitle: "Smazat", action: #selector(NSText.delete), keyEquivalent: "")
-            $0.addItem(withTitle: "Vybrat vše", action: #selector(NSText.selectAll), keyEquivalent: "a")
+            $0.addItem(withTitle: L("Cut"), action: #selector(NSText.cut), keyEquivalent: "x")
+            $0.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+            $0.addItem(withTitle: L("Paste"), action: #selector(NSText.paste), keyEquivalent: "v")
+            $0.addItem(withTitle: L("Delete"), action: #selector(NSText.delete), keyEquivalent: "")
+            $0.addItem(withTitle: L("Select All"), action: #selector(NSText.selectAll), keyEquivalent: "a")
         }
-        add("Zobrazení") { menu in
-            menu.addItem(withTitle: "Přiblížit", action: #selector(EditorWindow.zoomIn), keyEquivalent: "+")
-            // Na anglické klávesnici je plus až se Shiftem, ⌘= proto dělá totéž.
-            let plain = menu.addItem(withTitle: "Přiblížit", action: #selector(EditorWindow.zoomIn), keyEquivalent: "=")
+        add(L("View")) { menu in
+            menu.addItem(withTitle: L("Zoom In"), action: #selector(EditorWindow.zoomIn), keyEquivalent: "+")
+            // On an English keyboard plus needs Shift, so ⌘= does the same thing.
+            let plain = menu.addItem(withTitle: L("Zoom In"), action: #selector(EditorWindow.zoomIn), keyEquivalent: "=")
             plain.isHidden = true
             plain.allowsKeyEquivalentWhenHidden = true
-            menu.addItem(withTitle: "Oddálit", action: #selector(EditorWindow.zoomOut), keyEquivalent: "-")
+            menu.addItem(withTitle: L("Zoom Out"), action: #selector(EditorWindow.zoomOut), keyEquivalent: "-")
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Celý snímek", action: #selector(EditorWindow.zoomToFit), keyEquivalent: "9")
-            menu.addItem(withTitle: "Na šířku", action: #selector(EditorWindow.zoomToWidth), keyEquivalent: "")
-            menu.addItem(withTitle: "Skutečná velikost", action: #selector(EditorWindow.zoomToActualSize), keyEquivalent: "")
+            menu.addItem(withTitle: L("Zoom to Fit"), action: #selector(EditorWindow.zoomToFit), keyEquivalent: "9")
+            menu.addItem(withTitle: L("Fit Width"), action: #selector(EditorWindow.zoomToWidth), keyEquivalent: "")
+            menu.addItem(withTitle: L("Actual Size"), action: #selector(EditorWindow.zoomToActualSize), keyEquivalent: "")
         }
-        add("Okno") { menu in
-            menu.addItem(withTitle: "Knihovna", action: #selector(showLibrary), keyEquivalent: "0").target = self
-            menu.addItem(withTitle: "Minimalizovat", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")
+        add(L("Window")) { menu in
+            menu.addItem(withTitle: L("Library"), action: #selector(showLibrary), keyEquivalent: "0").target = self
+            menu.addItem(withTitle: L("Minimize"), action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m")
             NSApp.windowsMenu = menu
         }
         return main

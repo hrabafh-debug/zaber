@@ -5,13 +5,13 @@ import Testing
 @testable import ZaberCore
 
 extension Fixture {
-    /// Smyšlená nahrávka s myší a kamerou, vytvořená z ukázkového obrázku.
+    /// A made-up recording with a mouse and camera, created from a sample image.
     func recording(seconds: Double = 8) async throws -> ShotItem {
-        let image = sampleImage(1600, 1000, title: "Přehled objednávek (ukázka)")
-        let item = ShotItem(number: app.nextNumber(), name: "Ukázková nahrávka", createdAt: Date(), source: .recording, pixelWidth: 1600, pixelHeight: 1000, scale: 2, duration: 0)
+        let image = sampleImage(1600, 1000, title: "Order overview (sample)")
+        let item = ShotItem(number: app.nextNumber(), name: "Sample recording", createdAt: Date(), source: .recording, pixelWidth: 1600, pixelHeight: 1000, scale: 2, duration: 0)
         let draft = try await app.store.beginRecording(item, project: MovieProject(duration: 0, style: FrameStyle(background: Palette.backgrounds[5].value), hasSystemAudio: true))
         var plain = MovieProject(duration: seconds, style: FrameStyle(background: .none)); plain.showsCursor = false
-        let made = root.appending(path: "zdroj.mp4")
+        let made = root.appending(path: "source.mp4")
         try await MovieExport.write(project: plain, source: .still(image), format: .mp4, maxSide: 1600, to: made)
         try FileManager.default.moveItem(at: made, to: draft.screen)
         try await MovieExport.write(project: plain, source: .still(sampleImage(640, 360, hue: 0.05, title: "Kamera")), format: .mp4, maxSide: 640, to: made)
@@ -45,11 +45,11 @@ extension Fixture {
         #expect(abs(model.project.duration - 2) < 0.1 && model.selection == nil && model.time <= model.project.duration)
         model.seek(1); model.addTitle()
         let title = try #require(model.selectedTitle)
-        for text in ["A", "Ah", "Ahoj"] { model.updateTitle(title.id, coalescing: "text") { $0.text = text } }
+        for text in ["A", "Ah", "Ahoy"] { model.updateTitle(title.id, coalescing: "text") { $0.text = text } }
         model.undo()
-        #expect(model.selectedTitle?.text == "Text", "psaní je jeden krok")
+        #expect(model.selectedTitle?.text == "Text", "typing is one step")
         model.redo()
-        #expect(model.project.titles[0].text == "Ahoj")
+        #expect(model.project.titles[0].text == "Ahoy")
         await model.flush()
         #expect(try await fixture.app.store.movie(item.id) == model.project)
         while model.canUndo { model.undo() }
@@ -72,7 +72,7 @@ extension Fixture {
         model.close()
     }
 
-    /// Rozpohybovaný snímek nesmí ukázat, co je v něm rozostřené.
+    /// An animated screenshot must not show what is blurred in it.
     @Test func animatedShotKeepsBlur() async throws {
         let fixture = Fixture(); defer { fixture.clean() }
         let image = sampleImage()
@@ -82,8 +82,8 @@ extension Fixture {
         try await fixture.app.store.save(document, image: image, for: item.id)
         let still = try #require(try await fixture.app.store.movieSource(item).still)
         let lines = try await Analyzer.readText(still)
-        #expect(!lines.contains { $0.text.contains("Ukázková") })
-        #expect(try await Analyzer.readText(image).contains { $0.text.contains("Ukázková") })
+        #expect(!lines.contains { $0.text.contains("Sample") })
+        #expect(try await Analyzer.readText(image).contains { $0.text.contains("Sample") })
     }
 
     @Test func recordingIsNotCopiedAsImage() async throws {
@@ -96,14 +96,14 @@ extension Fixture {
     }
 }
 
-@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["ZABER_SNIMKY"] != nil)) struct MovieScreens {
-    /// Video kreslí systém mimo okno, proto se fotí skutečná obrazovka.
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["ZABER_SCREENSHOTS"] != nil)) struct MovieScreens {
+    /// The system draws video outside the window, so the real screen is captured.
     private func shoot(_ window: NSWindow, _ name: String) async throws {
         window.orderFrontRegardless()
         try await Task.sleep(for: .seconds(1.2))
         let process = Process()
         process.executableURL = URL(filePath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l\(window.windowNumber)", URL(filePath: ProcessInfo.processInfo.environment["ZABER_SNIMKY"]!).appending(path: "\(name).png").path]
+        process.arguments = ["-x", "-o", "-l\(window.windowNumber)", URL(filePath: ProcessInfo.processInfo.environment["ZABER_SCREENSHOTS"]!).appending(path: "\(name).png").path]
         try process.run()
         while process.isRunning { try await Task.sleep(for: .milliseconds(50)) }
     }
@@ -114,17 +114,17 @@ extension Fixture {
         let window = try await fixture.movie(try await fixture.recording(seconds: 12)), model = window.model
         await model.waitForBuild()
         model.seek(5); model.addTitle()
-        if let id = model.selectedTitle?.id { model.updateTitle(id, coalescing: "text") { $0.text = "Tady najdete objednávky" } }
+        if let id = model.selectedTitle?.id { model.updateTitle(id, coalescing: "text") { $0.text = "Find your orders here" } }
         model.seek(8); model.split(); model.selection = nil
         model.seek(6)
         try await shoot(window, "video")
         window.contentViewController = MovieWindow.hosting(MovieView(model: model, export: { _, _ in }, tab: .recording))
         window.setContentSize(CGSize(width: 1160, height: 780))
-        try await shoot(window, "video-zaznam")
+        try await shoot(window, "video-footage")
         model.selection = .zoom(model.project.zooms[0].id); model.seek(3.05)
-        try await shoot(window, "video-priblizeni")
+        try await shoot(window, "video-zoom")
         window.setContentSize(CGSize(width: 760, height: 560)); model.selection = .segment(0)
-        try await shoot(window, "video-maly")
+        try await shoot(window, "video-small")
         model.close(); window.close()
 
         fixture.app.defaultStyle = FrameStyle(background: Palette.backgrounds[6].value)
@@ -133,16 +133,16 @@ extension Fixture {
         await animated.model.waitForBuild()
         animated.model.change { $0.yaw = 22; $0.pitch = 10; $0.motion = .float }
         animated.model.seek(2)
-        try await shoot(animated, "video-snimek")
+        try await shoot(animated, "video-screenshot")
         animated.model.close(); animated.close()
     }
 }
 
-/// Přijetí etapy 5: uložené video odpovídá tomu, co kreslí náhled.
+/// Stage 5 acceptance: the saved video matches what the preview draws.
 @Test func exportMatchesPreview() async throws {
     var project = MovieProject(duration: 3, style: FrameStyle(background: Palette.backgrounds[6].value))
     project.yaw = 18; project.pitch = 8; project.motion = .float
-    project.titles = [Title(text: "Ukázka", span: TimeSpan(0, 3))]
+    project.titles = [Title(text: "Sample", span: TimeSpan(0, 3))]
     project.zooms = [Zoom(span: TimeSpan(0.5, 2.8), scale: 1.6, center: CGPoint(x: 0.4, y: 0.4))]
     let source = MovieSource.still(sampleImage()), url = FileManager.default.temporaryDirectory.appending(path: "zaber-\(UUID().uuidString).mp4")
     defer { try? FileManager.default.removeItem(at: url) }
@@ -160,6 +160,6 @@ extension Fixture {
     }
     let preview = try await frame(assembly.composition, assembly.videoComposition), exported = try await frame(AVURLAsset(url: url), nil)
     let average = Double(zip(preview, exported).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(preview.count)
-    print("NÁHLED × EXPORT, průměrný rozdíl:", average)
+    print("PREVIEW × EXPORT, average difference:", average)
     #expect(average < 2)
 }

@@ -1,12 +1,12 @@
 import CoreGraphics
 
-/// Rozměry výsledného obrázku a převod mezi ním a originálem. Vše s počátkem vlevo nahoře.
+/// Dimensions of the resulting image and conversion between it and the original. The origin is always at the top left.
 public struct Layout: Hashable, Sendable {
-    /// Velikost celého výsledku v pixelech.
+    /// Size of the whole result in pixels.
     public let canvas: CGSize
-    /// Kde ve výsledku leží (oříznutý) snímek.
+    /// Where the (cropped) screenshot lies in the result.
     public let imageFrame: CGRect
-    /// Viditelná část originálu.
+    /// The visible part of the original.
     public let crop: CGRect
 
     public init(imageSize: CGSize, document: EditDocument) {
@@ -33,7 +33,7 @@ public struct Layout: Hashable, Sendable {
         )
     }
 
-    /// Ořez zarovnaný na celé pixely uvnitř obrázku; neplatný ořez znamená celý obrázek.
+    /// The crop aligned to whole pixels inside the image; an invalid crop means the whole image.
     public static func clampedCrop(_ crop: CGRect?, imageSize: CGSize) -> CGRect {
         let full = CGRect(origin: .zero, size: imageSize)
         guard let crop else { return full }

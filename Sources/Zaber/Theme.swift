@@ -1,7 +1,7 @@
 import SwiftUI
 import ZaberCore
 
-/// Úkol v aplikaci; každý má vlastní barvu a prostorový objekt.
+/// A task in the app; each has its own color and three-dimensional object.
 enum LibrarySection: String, CaseIterable, Identifiable {
     case home, recording, web, all
 
@@ -9,10 +9,10 @@ enum LibrarySection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .home: "Nový záběr"
-        case .recording: "Nahrávání"
+        case .home: L("New Capture")
+        case .recording: L("Record")
         case .web: "Web"
-        case .all: "Knihovna"
+        case .all: L("Library")
         }
     }
 
@@ -25,7 +25,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Soubor v Support/Art.
+    /// File in Support/Art.
     var art: String { rawValue }
 
     var mood: Mood {
@@ -38,7 +38,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
     }
 }
 
-/// Co se v knihovně ukazuje.
+/// What the library shows.
 enum LibraryFilter: String, CaseIterable, Identifiable {
     case all, shots, recordings, web, imported, shared
 
@@ -46,12 +46,12 @@ enum LibraryFilter: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .all: "Vše"
-        case .shots: "Snímky"
-        case .recordings: "Nahrávky"
-        case .web: "Weby"
-        case .imported: "Importované"
-        case .shared: "Sdílené"
+        case .all: L("All")
+        case .shots: L("Screenshots")
+        case .recordings: L("Recordings")
+        case .web: L("Websites")
+        case .imported: L("Imported")
+        case .shared: L("Shared")
         }
     }
 
@@ -62,7 +62,7 @@ enum LibraryFilter: String, CaseIterable, Identifiable {
         case .recordings: source == .recording
         case .web: source == .web
         case .imported: source == .imported
-        // Rozhoduje platný odkaz, ne původ.
+        // What matters is a valid link, not the origin.
         case .shared: false
         }
     }
@@ -73,10 +73,10 @@ struct Mood: Hashable {
     static func color(_ hex: UInt32) -> Color { RGBA(hex: hex).color }
 }
 
-/// Sytý barevný přechod přes celé okno.
+/// A rich color gradient across the whole window.
 struct Atmosphere: View {
     var mood = LibrarySection.home.mood
-    /// Editor potřebuje tmavší okolí, aby snímek vynikl.
+    /// The editor needs darker surroundings so the screenshot stands out.
     var strength = 1.0
 
     var body: some View {
@@ -96,7 +96,7 @@ struct Atmosphere: View {
     }
 }
 
-/// Prostorový objekt ze složky Art. Vznikají skriptem scripts/render-art.swift.
+/// A three-dimensional object from the Art folder. Created by scripts/render-art.swift.
 struct ArtView: View {
     let name: String
 
@@ -113,7 +113,7 @@ struct ArtView: View {
         let file = "Art/\(name).png"
         var places = [Bundle.main.resourceURL?.appending(path: file)]
         #if DEBUG
-        // Při testech aplikace nemá vlastní balíček, čte se přímo z projektu. Do vydané aplikace cesta nepatří.
+        // In tests the app has no bundle of its own, so files are read straight from the project. The path doesn't belong in the released app.
         places.append(URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Support/\(file)").standardized)
         #endif
         let image = places.compactMap(\.self).lazy.compactMap { NSImage(contentsOf: $0) }.first
@@ -123,7 +123,7 @@ struct ArtView: View {
 }
 
 extension View {
-    /// Skleněná karta se světlou hranou.
+    /// A glass card with a light edge.
     func glass(_ radius: CGFloat, lit: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return background(shape.fill(LinearGradient(colors: [.white.opacity(lit ? 0.22 : 0.13), .white.opacity(lit ? 0.12 : 0.06)], startPoint: .topLeading, endPoint: .bottomTrailing)))
@@ -131,7 +131,7 @@ extension View {
     }
 }
 
-/// Bílé tlačítko hlavní akce v kartě.
+/// White button for the main action in a card.
 struct GlossyButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
@@ -149,7 +149,7 @@ struct GlossyButtonStyle: ButtonStyle {
     }
 }
 
-/// Záře kulatého tlačítka. Kreslí ji okno pod ním; z přechodů místo rozostření vyjde stejně na obrazovce i na snímku.
+/// Glow of the round button. Drawn by the window beneath it; made of gradients rather than blur, it looks the same on screen and in a screenshot.
 struct ButtonGlow: View {
     let mood: Mood
 
@@ -168,11 +168,11 @@ struct ButtonGlow: View {
     }
 }
 
-/// Velké kulaté tlačítko ze stejného želé jako objekt obrazovky.
+/// Large round button made of the same jelly as the screen's object.
 struct RoundButton: View {
     static let size: CGFloat = 84
     let title: String
-    /// Název obrázku ve složce Art.
+    /// Name of the image in the Art folder.
     let art: String
     let action: () -> Void
 
@@ -190,7 +190,7 @@ struct RoundButton: View {
                 .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
                 .shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
                 .padding(8)
-                // Čelo nakloněného kotouče je o kousek výš než střed obrázku.
+                // The face of the tilted disc is slightly higher than the image center.
                 .offset(y: -3)
                 .frame(width: RoundButton.size, height: RoundButton.size)
                 .background { ArtView(name: art).shadow(color: .black.opacity(0.38), radius: 8, y: 5) }

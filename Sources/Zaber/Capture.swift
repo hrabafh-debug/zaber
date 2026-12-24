@@ -1,13 +1,14 @@
 import AppKit
 import ScreenCaptureKit
+import ZaberCore
 
 enum CaptureError: LocalizedError {
     case noDisplay, windowGone
 
     var errorDescription: String? {
         switch self {
-        case .noDisplay: "Nepodařilo se získat obraz obrazovky. Zkontrolujte povolení k záznamu obrazovky a zkuste to znovu."
-        case .windowGone: "Vybrané okno už není otevřené. Zkuste snímek pořídit znovu."
+        case .noDisplay: L("The screen image couldn't be captured. Check the screen recording permission and try again.")
+        case .windowGone: L("The selected window is no longer open. Try taking the screenshot again.")
         }
     }
 }
@@ -21,7 +22,7 @@ struct DisplayShot {
 struct WindowInfo {
     let id: CGWindowID
     let title: String
-    /// Globální souřadnice, počátek vlevo nahoře na hlavní obrazovce.
+    /// Global coordinates, origin at the top left of the main screen.
     let frame: CGRect
 }
 
@@ -51,7 +52,7 @@ enum Capture {
         return (image, Double(filter.pointPixelScale))
     }
 
-    /// Běžná okna od nejvrchnějšího.
+    /// Regular windows, topmost first.
     static func windows() -> [WindowInfo] {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
         return list.compactMap { info in
@@ -86,7 +87,7 @@ extension NSScreen {
         screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? main
     }
 
-    /// Rám v souřadnicích s počátkem vlevo nahoře na hlavní obrazovce.
+    /// Frame in coordinates with the origin at the top left of the main screen.
     var topLeftFrame: CGRect {
         let primary = NSScreen.screens.first?.frame.maxY ?? frame.maxY
         return CGRect(x: frame.minX, y: primary - frame.maxY, width: frame.width, height: frame.height)

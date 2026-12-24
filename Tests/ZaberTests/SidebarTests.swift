@@ -3,7 +3,7 @@ import Testing
 @testable import Zaber
 @testable import ZaberCore
 
-/// Kliká skutečnými událostmi myši: snímek obrazovky ani přístupnost nepoznají, že nad nabídkou leží něco neviditelného.
+/// Clicks with real mouse events: neither a screenshot nor accessibility can tell that something invisible lies over the menu.
 @Suite(.serialized) struct SidebarClicks {
     @Test(arguments: [CGSize(width: 780, height: 520), CGSize(width: 1080, height: 680), CGSize(width: 1600, height: 1000)])
     func everySectionOpensFromEveryOther(size: CGSize) async throws {
@@ -26,7 +26,7 @@ import Testing
                         window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
                     }
                     try await Task.sleep(for: .milliseconds(20))
-                    #expect(app.section == to, "\(from) → \(to), x \(x), okno \(Int(size.width))")
+                    #expect(app.section == to, "\(from) → \(to), x \(x), window \(Int(size.width))")
                 }
             }
         }
@@ -55,12 +55,12 @@ import Testing
         for (section, kind) in [(LibrarySection.home, app.homeKind), (.recording, .recording)] {
             app.section = section
             try await Task.sleep(for: .milliseconds(80))
-            // Celá plocha kotouče reaguje, těsně vedle už ne. Tím je ověřený i jeho střed.
+            // The whole face of the disc responds, just outside it doesn't. That also verifies its center.
             for (dx, dy) in [(0.0, 0.0), (-38, 0), (38, 0), (0, -38), (0, 38)] { try await click(dx, dy); #expect(captured == [kind], "\(section) \(dx) \(dy)") }
             for (dx, dy) in [(-46.0, 0.0), (46, 0), (0, -46), (0, 46)] { try await click(dx, dy); #expect(captured.isEmpty, "\(section) \(dx) \(dy)") }
         }
         app.section = .all
-        // Tlačítko se 0,2 s prolíná do ztracena.
+        // The button fades out for 0.2 s.
         try await Task.sleep(for: .milliseconds(400))
         try await click(0, 0); #expect(captured.isEmpty)
     }

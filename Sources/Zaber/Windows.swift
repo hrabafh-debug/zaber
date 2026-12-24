@@ -4,14 +4,14 @@ import UniformTypeIdentifiers
 import ZaberCore
 
 extension NSWindow {
-    /// Velikost okna určuje uživatel, obsah ji nesmí měnit.
+    /// The user decides the window size, the content must not change it.
     static func hosting(_ view: some View) -> NSViewController {
         let controller = NSHostingController(rootView: view)
         controller.sizingOptions = []
         return controller
     }
 
-    /// Barevné pozadí sahá až pod titulek a okno je vždy tmavé.
+    /// The colored background reaches under the title bar and the window is always dark.
     func immerse() {
         styleMask.insert(.fullSizeContentView)
         titlebarAppearsTransparent = true
@@ -34,6 +34,7 @@ final class LibraryWindow: NSWindow {
         contentViewController = Self.hosting(LibraryView(model: model))
         setContentSize(CGSize(width: 1080, height: 680))
         center()
+        // The name stays the same so that the saved window position is kept.
         setFrameAutosaveName("Knihovna")
     }
 
@@ -79,7 +80,7 @@ final class EditorWindow: NSWindow {
         title = item.name
     }
 
-    /// Klávesy, které nikdo nezpracoval (fokus v panelu vpravo), patří plátnu.
+    /// Keys nobody handled (focus in the right panel) belong to the canvas.
     override func keyDown(with event: NSEvent) {
         if firstResponder === canvas || !canvas.handleKey(event) { super.keyDown(with: event) }
     }
@@ -118,7 +119,7 @@ final class EditorWindow: NSWindow {
                     let data = try await Exporter.data(image: model.image, document: model.document, format: isJPEG ? .jpeg : .png, scale: model.item.scale)
                     try data.write(to: url, options: .atomic)
                 } catch {
-                    model.reportError("Obrázek se nepodařilo uložit", error)
+                    model.reportError(L("The image couldn't be saved"), error)
                 }
             }
         }

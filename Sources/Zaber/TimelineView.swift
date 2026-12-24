@@ -1,7 +1,7 @@
 import SwiftUI
 import ZaberCore
 
-/// Časová osa: úseky záznamu, pod nimi přiblížení a texty. Vodorovně je čas výsledného videa.
+/// Timeline: recording segments with zooms and texts below them. The horizontal axis is the time of the resulting video.
 struct TimelineStrip: View {
     let model: MovieModel
     @State private var magnification = 1.0
@@ -19,17 +19,17 @@ struct TimelineStrip: View {
                         rulerView(scale: scale, width: width)
                         ForEach(model.project.segments.indices, id: \.self) { segment($0, scale) }
                         ForEach(model.project.zooms) { zoom in
-                            lane(zoom.span, row: 0, selection: .zoom(zoom.id), scale, title: String(format: "%.1f×", locale: Locale(identifier: "cs_CZ"), zoom.scale), symbol: "plus.magnifyingglass", color: 0x7C5CFF,
-                                 name: "Přiblížení") { model.moveZoom(zoom.id, to: $0) }
+                            lane(zoom.span, row: 0, selection: .zoom(zoom.id), scale, title: String(format: "%.1f×", locale: Wording.locale, zoom.scale), symbol: "plus.magnifyingglass", color: 0x7C5CFF,
+                                 name: L("Zoom")) { model.moveZoom(zoom.id, to: $0) }
                         }
                         ForEach(model.project.titles) { title in
                             lane(title.span, row: 1, selection: .title(title.id), scale, title: title.text.replacingOccurrences(of: "\n", with: " "), symbol: "textformat", color: 0x0F8B8D,
-                                 name: "Text \(title.text)") { span in model.updateTitle(title.id, coalescing: "posun") { $0.span = span } }
+                                 name: "Text \(title.text)") { span in model.updateTitle(title.id, coalescing: "move") { $0.span = span } }
                         }
                         playhead.offset(x: Self.inset + model.time * scale - 6)
                     }
                     .frame(width: width + 2 * Self.inset, height: Self.height, alignment: .topLeading)
-                    .coordinateSpace(.named("osa"))
+                    .coordinateSpace(.named("axis"))
                 }
             }
             .frame(height: Self.height)
@@ -37,8 +37,8 @@ struct TimelineStrip: View {
         .overlay(alignment: .bottomTrailing) {
             if model.project.duration > 20 || magnification > 1 {
                 HStack(spacing: 0) {
-                    zoomButton("Oddálit osu", "minus") { magnification = max(1, magnification / 2) }.disabled(magnification <= 1)
-                    zoomButton("Přiblížit osu", "plus") { magnification = min(32, magnification * 2) }.disabled(magnification >= 32)
+                    zoomButton(L("Zoom out timeline"), "minus") { magnification = max(1, magnification / 2) }.disabled(magnification <= 1)
+                    zoomButton(L("Zoom in timeline"), "plus") { magnification = min(32, magnification * 2) }.disabled(magnification >= 32)
                 }
                 .padding(.trailing, 4)
             }
@@ -56,22 +56,22 @@ struct TimelineStrip: View {
         let step = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].first { $0 * scale >= 64 } ?? 1200
         return ZStack(alignment: .topLeading) {
             Color.clear.contentShape(Rectangle())
-            // Popisek těsně u konce by se nevešel.
+            // A label right at the end wouldn't fit.
             ForEach(0...Int(max(0, model.project.duration - 30 / scale) / step), id: \.self) { index in
-                Text(step < 1 ? String(format: "%.1f", locale: Locale(identifier: "cs_CZ"), Double(index) * step) : Czech.time(Double(index) * step))
+                Text(step < 1 ? String(format: "%.1f", locale: Wording.locale, Double(index) * step) : Wording.time(Double(index) * step))
                     .font(.system(size: 10)).monospacedDigit().foregroundStyle(.white.opacity(0.7)).fixedSize()
                     .offset(x: Self.inset + Double(index) * step * scale + 3, y: 3)
                 Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 8).offset(x: Self.inset + Double(index) * step * scale, y: 7)
             }
         }
         .frame(width: width + 2 * Self.inset, height: Self.ruler)
-        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("osa")).onChanged { value in
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("axis")).onChanged { value in
             model.pause()
             model.seek((value.location.x - Self.inset) / scale)
         })
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Pozice přehrávání")
-        .accessibilityValue(Czech.time(model.time))
+        .accessibilityLabel("Playback position")
+        .accessibilityValue(Wording.time(model.time))
         .accessibilityAdjustableAction { model.pause(); model.seek(model.time + ($0 == .increment ? 1 : -1)) }
     }
 
@@ -93,7 +93,7 @@ struct TimelineStrip: View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(selected ? Palette.light : .white.opacity(0.3), lineWidth: selected ? 2.5 : 1))
             .contentShape(Rectangle())
-            .gesture(SpatialTapGesture(coordinateSpace: .named("osa")).onEnded { value in
+            .gesture(SpatialTapGesture(coordinateSpace: .named("axis")).onEnded { value in
                 model.selection = .segment(index)
                 model.pause(); model.seek((value.location.x - Self.inset) / scale)
             })
@@ -101,7 +101,7 @@ struct TimelineStrip: View {
             .overlay(alignment: .trailing) { if selected { handle { start, delta in model.trim(index, end: start.end + delta / scale) } start: { span } } }
             .offset(x: Self.inset + model.project.outputStart(index) * scale, y: Self.ruler)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Úsek \(index + 1), délka \(Czech.time(span.length))")
+            .accessibilityLabel("Segment \(index + 1), length \(Wording.time(span.length))")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { model.selection = .segment(index); model.seek(model.project.outputStart(index)) }
     }
@@ -110,7 +110,7 @@ struct TimelineStrip: View {
         RoundedRectangle(cornerRadius: 3).fill(.white).frame(width: 5, height: 20).shadow(color: .black.opacity(0.5), radius: 1)
             .frame(width: 14).frame(maxHeight: .infinity).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { value in
-                // Úsek se při tažení mění, počítá se proto od stavu na začátku.
+                // The segment changes while dragging, so everything is computed from the initial state.
                 if dragged == nil { dragged = start(); model.beginDrag() }
                 if let dragged { move(dragged, value.translation.width) }
             }.onEnded { _ in dragged = nil; model.endDrag() })
@@ -118,7 +118,7 @@ struct TimelineStrip: View {
             .accessibilityHidden(true)
     }
 
-    /// Prvek je v čase záznamu; ukáže se v každém úseku, do kterého zasahuje.
+    /// An element lives in recording time; it is shown in every segment it reaches into.
     private func lane(_ span: TimeSpan, row: Int, selection: MovieModel.Selection, _ scale: CGFloat, title: String, symbol: String, color: UInt32, name: String,
                       move: @escaping (TimeSpan) -> Void) -> some View {
         let selected = model.selection == selection
@@ -147,7 +147,7 @@ struct TimelineStrip: View {
                 .offset(x: Self.inset + (model.project.outputStart(index) + start - segment.start) * scale,
                         y: Self.ruler + Self.segmentHeight + Self.gap + CGFloat(row) * (Self.laneHeight + Self.gap))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(name), od \(Czech.time(span.start)) do \(Czech.time(span.end))")
+                .accessibilityLabel("\(name), from \(Wording.time(span.start)) to \(Wording.time(span.end))")
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { model.selection = selection }
             }

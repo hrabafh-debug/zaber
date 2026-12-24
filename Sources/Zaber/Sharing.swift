@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 import ZaberCore
 
-/// Sdílení v místní síti. Server běží, jen dokud existuje platný odkaz.
+/// Sharing on the local network. The server runs only while there is a valid link.
 @Observable
 final class Sharing {
     enum Lifetime: Double, CaseIterable, Identifiable {
@@ -11,9 +11,9 @@ final class Sharing {
         var id: Self { self }
         var title: String {
             switch self {
-            case .hour: "1 hodina"
-            case .day: "1 den"
-            case .week: "7 dní"
+            case .hour: L("1 hour")
+            case .day: L("1 day")
+            case .week: L("7 days")
             }
         }
     }
@@ -21,7 +21,7 @@ final class Sharing {
     private(set) var shares: [Share] = []
     private(set) var port: UInt16?
     private(set) var isPreparing = false
-    /// Proč odkazy právě nefungují.
+    /// Why links aren't working right now.
     private(set) var problem: String?
 
     @ObservationIgnored var onChange: () -> Void = {}
@@ -37,7 +37,7 @@ final class Sharing {
 
     func share(for item: UUID) -> Share? { shares.first { $0.itemID == item } }
 
-    /// Po spuštění obnoví odkazy, které uživatel dřív vytvořil a ještě platí.
+    /// After launch, restores links the user created earlier that are still valid.
     func resume() async { await refresh() }
 
     func create(item: UUID, title: String, kind: Share.Kind, lifetime: Lifetime, allowsComments: Bool, file: () async throws -> URL) async throws {
@@ -59,7 +59,7 @@ final class Sharing {
         await refresh()
     }
 
-    /// Obnovení jdou po jednom, jinak by se mohly spustit dva servery.
+    /// Refreshes run one at a time, otherwise two servers could start.
     private func refresh() async {
         let previous = refreshing
         let task = Task { await previous?.value; await self.update() }
@@ -86,7 +86,7 @@ final class Sharing {
     }
 
     private func startServer() async {
-        // Stálý port drží dřívější odkazy v platnosti; obsazený nahradí některý z dalších.
+        // A stable port keeps earlier links valid; if taken, one of the next ones replaces it.
         for candidate in loopbackOnly ? (0..<5).map({ _ in UInt16.random(in: 50_000...60_000) }) : (0..<5).map({ ShareServer.preferredPort + $0 }) {
             let server = ShareServer(store: store, loopbackOnly: loopbackOnly, onFailure: { [weak self] in Task { @MainActor in await self?.restart(after: candidate) } },
                                      onComment: { [weak self] in Task { @MainActor in await self?.refresh() } })
@@ -95,10 +95,10 @@ final class Sharing {
                 return
             }
         }
-        problem = "Sdílení se nepodařilo spustit. Zkontrolujte nastavení sítě a\u{A0}zkuste odkaz vytvořit znovu."
+        problem = L("Sharing couldn't be started. Check your network settings and try creating the link again.")
     }
 
-    /// Server přestal běžet sám, třeba po uspání Macu.
+    /// The server stopped by itself, for example after the Mac went to sleep.
     private func restart(after failed: UInt16) async {
         guard port == failed, server != nil else { return }
         server?.stop(); server = nil; port = nil
@@ -113,7 +113,7 @@ final class Sharing {
         return "http://\(address):\(port)/s/\(share.token)"
     }
 
-    /// Adresa Macu ve Wi-Fi nebo kabelové síti. Název počítače se nepoužívá, prozrazoval by jméno majitele.
+    /// The Mac's address on Wi-Fi or a wired network. The computer name isn't used because it would reveal the owner's name.
     static func localAddress() -> String? {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return nil }
@@ -144,10 +144,10 @@ struct ShareSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Sdílet").font(.system(size: 28, weight: .light)).accessibilityAddTraits(.isHeader)
+                Text("Share").font(.system(size: 28, weight: .light)).accessibilityAddTraits(.isHeader)
                 Text(item.name).lineLimit(1).truncationMode(.middle).foregroundStyle(.white.opacity(0.75))
                 Spacer()
-                Button("Zavřít") { dismiss() }.buttonStyle(GlassButtonStyle()).keyboardShortcut(.cancelAction)
+                Button("Close") { dismiss() }.buttonStyle(GlassButtonStyle()).keyboardShortcut(.cancelAction)
             }
             if let share = sharing.share(for: item.id) { active(share) } else { new }
         }
@@ -160,14 +160,14 @@ struct ShareSheet: View {
 
     private var new: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Odkaz otevře kdokoli ve stejné síti, komu ho pošlete. Funguje, dokud je tento Mac zapnutý a\u{A0}Záběr běží. Přenos není šifrovaný, citlivé věci proto takhle neposílejte.")
+            Text("Anyone on the same network who gets the link can open it. It works while this Mac is on and Záběr is running. The transfer isn't encrypted, so don't send anything sensitive this way.")
                 .foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
-            Picker("Platnost", selection: $lifetime) { ForEach(Sharing.Lifetime.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
-            Toggle("Povolit komentáře", isOn: $allowsComments)
+            Picker("Valid for", selection: $lifetime) { ForEach(Sharing.Lifetime.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+            Toggle("Allow comments", isOn: $allowsComments)
             HStack(spacing: 12) {
-                Button("Vytvořit odkaz") { Task { await model.share(item, lifetime: lifetime, allowsComments: allowsComments) } }
+                Button("Create Link") { Task { await model.share(item, lifetime: lifetime, allowsComments: allowsComments) } }
                     .buttonStyle(GlossyButtonStyle()).disabled(sharing.isPreparing)
-                if sharing.isPreparing { ProgressView().controlSize(.small); Text(item.duration == nil ? "Připravuje se…" : "Připravuje se video…").foregroundStyle(.white.opacity(0.8)) }
+                if sharing.isPreparing { ProgressView().controlSize(.small); Text(item.duration == nil ? L("Preparing…") : L("Preparing video…")).foregroundStyle(.white.opacity(0.8)) }
             }
         }
     }
@@ -178,7 +178,7 @@ struct ShareSheet: View {
                 Text(link).font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                     .background(Palette.well, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.edge))
-                Button(copied ? "Zkopírováno" : "Kopírovat odkaz") {
+                Button(copied ? L("Copied") : L("Copy Link")) {
                     Exporter.copy(text: link)
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
@@ -186,15 +186,15 @@ struct ShareSheet: View {
                 .buttonStyle(GlossyButtonStyle())
             }
         } else {
-            Label(sharing.problem ?? "Mac teď není v\u{A0}žádné místní síti. Připojte ho k\u{A0}Wi-Fi a\u{A0}odkaz se objeví.", systemImage: "wifi.exclamationmark").fixedSize(horizontal: false, vertical: true)
+            Label(sharing.problem ?? L("This Mac isn't on a local network right now. Connect it to Wi-Fi and the link will appear."), systemImage: "wifi.exclamationmark").fixedSize(horizontal: false, vertical: true)
         }
-        Text("Platí do \(share.expiresAt.formatted(.dateTime.day().month().hour().minute().locale(Locale(identifier: "cs_CZ")))). Pozdější úpravy se do odkazu nepromítnou.")
+        Text("Valid until \(share.expiresAt.formatted(.dateTime.day().month().hour().minute().locale(Wording.locale))). Later edits won't show up in the link.")
             .monospacedDigit().foregroundStyle(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
         if share.allowsComments {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Komentáře").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Comments").font(.headline).accessibilityAddTraits(.isHeader)
                 if share.comments.isEmpty {
-                    Text("Zatím nikdo nic nenapsal.").foregroundStyle(.white.opacity(0.75))
+                    Text("No one has written anything yet.").foregroundStyle(.white.opacity(0.75))
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
@@ -211,6 +211,6 @@ struct ShareSheet: View {
                 }
             }
         }
-        Button("Zrušit sdílení") { Task { await model.stopSharing(item) } }.buttonStyle(GlassButtonStyle()).help("Odkaz okamžitě přestane fungovat")
+        Button("Stop Sharing") { Task { await model.stopSharing(item) } }.buttonStyle(GlassButtonStyle()).help("The link stops working immediately")
     }
 }

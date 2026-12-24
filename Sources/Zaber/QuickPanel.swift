@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import ZaberCore
 
-/// Náhledy právě pořízených snímků v rohu obrazovky.
+/// Previews of newly taken screenshots in the corner of the screen.
 final class QuickPanels {
     private let model: AppModel
     private var panels: [(id: UUID, panel: NSPanel, screen: CGDirectDisplayID, timer: Task<Void, Never>?)] = []
@@ -55,7 +55,7 @@ final class QuickPanels {
         }
     }
 
-    /// Každý náhled zůstává na obrazovce, kde vznikl; z odpojené se přesune na hlavní.
+    /// Each preview stays on the screen where it was created; from a disconnected one it moves to the main screen.
     private func layout() {
         var counts: [CGDirectDisplayID: Int] = [:]
         for entry in panels.reversed() {
@@ -74,7 +74,7 @@ private final class HoverHost<Content: View>: NSHostingView<Content> {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        // Panel nebývá aktivní, proto vlastní sledování místo .onHover.
+        // The panel usually isn't active, hence custom tracking instead of .onHover.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
@@ -86,7 +86,7 @@ struct QuickCard: View {
     let model: AppModel
     let id: UUID
     let close: () -> Void
-    /// Vždy aktuální, snímek se mohl mezitím přejmenovat.
+    /// Always current, the screenshot may have been renamed in the meantime.
     private var item: ShotItem? { model.items.first { $0.id == id } }
 
     var body: some View {
@@ -96,19 +96,19 @@ struct QuickCard: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onDrag { item.map(model.dragProvider) ?? NSItemProvider() }
-                .help("Přetáhněte do jiné aplikace")
+                .help("Drag into another app")
             HStack(spacing: 6) {
                 if item?.duration != nil {
-                    Button("Upravit") { if let item { model.openEditor(item) }; close() }.buttonStyle(GlossyButtonStyle())
+                    Button("Edit") { if let item { model.openEditor(item) }; close() }.buttonStyle(GlossyButtonStyle())
                 } else {
-                    Button("Kopírovat") { if let item { Task { if await model.copy(item) { close() } } } }
+                    Button("Copy") { if let item { Task { if await model.copy(item) { close() } } } }
                         .buttonStyle(GlossyButtonStyle())
-                    Button("Upravit") { if let item { model.openEditor(item) }; close() }.buttonStyle(GlassButtonStyle())
+                    Button("Edit") { if let item { model.openEditor(item) }; close() }.buttonStyle(GlassButtonStyle())
                 }
                 Spacer(minLength: 0)
-                Button("Zavřít náhled", systemImage: "xmark", action: close)
+                Button("Close Preview", systemImage: "xmark", action: close)
                     .labelStyle(.iconOnly).buttonStyle(.borderless)
-                    .help("Zavřít náhled, snímek zůstane v knihovně")
+                    .help("Close the preview, the screenshot stays in the library")
             }
             .padding(10)
         }

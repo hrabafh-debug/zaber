@@ -1,0 +1,4 @@
+/* Permission prompts in Czech. */
+"NSMicrophoneUsageDescription" = "Záběr nahrává mikrofon jen během nahrávání obrazovky, když ho zapnete. Zvuk zůstává v tomto Macu.";
+"NSCameraUsageDescription" = "Záběr přidává obraz z kamery do nahrávky obrazovky, když ji zapnete. Obraz zůstává v tomto Macu.";
+"NSLocalNetworkUsageDescription" = "Záběr používá místní síť jen tehdy, když vytvoříte odkaz ke sdílení.";

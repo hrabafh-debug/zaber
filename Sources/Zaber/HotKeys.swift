@@ -1,19 +1,19 @@
 import Carbon.HIToolbox
 
-/// Globální zkratky přes Carbon; nepotřebují oprávnění ke zpřístupnění.
+/// Global shortcuts through Carbon; they don't need accessibility permission.
 final class HotKeys {
     private static var actions: [UInt32: () -> Void] = [:]
     private static var references: [UInt32: EventHotKeyRef] = [:]
     private static var handlerInstalled = false
 
-    /// - Returns: `false`, když zkratku používá macOS nebo ji nejde zaregistrovat.
-    ///   Kolizi s běžnou aplikací systém nehlásí, zjistit ji proto nejde.
+    /// - Returns: `false` when macOS uses the shortcut or it can't be registered.
+    ///   The system doesn't report a conflict with a regular app, so there is no way to detect it.
     static func register(id: UInt32, shortcut: Shortcut, action: @escaping () -> Void) -> Bool {
         installHandler()
         unregister(id: id)
         guard !isUsedBySystem(shortcut) else { return false }
         var reference: EventHotKeyRef?
-        let hotKeyID = EventHotKeyID(signature: 0x5A42_4552, id: id) // „ZBER“
+        let hotKeyID = EventHotKeyID(signature: 0x5A42_4552, id: id) // “ZBER”
         let status = RegisterEventHotKey(
             UInt32(shortcut.keyCode), shortcut.carbonModifiers, hotKeyID, GetApplicationEventTarget(), 0, &reference
         )
@@ -23,7 +23,7 @@ final class HotKeys {
         return true
     }
 
-    /// Zapnuté systémové zkratky, například snímky obrazovky ⇧⌘4.
+    /// Enabled system shortcuts, such as screenshots with ⇧⌘4.
     static func isUsedBySystem(_ shortcut: Shortcut) -> Bool {
         systemShortcuts().contains { $0.keyCode == shortcut.keyCode && $0.modifiers == shortcut.carbonModifiers }
     }
@@ -54,7 +54,7 @@ final class HotKeys {
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                               nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
             let key = id.id
-            // Carbon volá obsluhu na hlavním vlákně.
+            // Carbon calls the handler on the main thread.
             MainActor.assumeIsolated { HotKeys.actions[key]?() }
             return noErr
         }, 1, &type, nil, nil)

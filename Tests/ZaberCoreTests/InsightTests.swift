@@ -11,45 +11,45 @@ private func line(_ text: String, y: CGFloat = 0, height: CGFloat = 20) -> Insig
     let size = CGSize(width: 1000, height: 1000)
 
     @Test func nameIsMostProminentLine() {
-        let lines = [line("Soubor Úpravy Zobrazit"), line("12 500 Kč", y: 300, height: 90), line("• Přehled objednávek:", y: 100, height: 50), line("drobný text", y: 500)]
-        #expect(Heuristics.name(for: lines, imageSize: size) == "Přehled objednávek")
+        let lines = [line("File Edit View"), line("$12,500", y: 300, height: 90), line("• Order overview:", y: 100, height: 50), line("small text", y: 500)]
+        #expect(Heuristics.name(for: lines, imageSize: size) == "Order overview")
         #expect(Heuristics.name(for: [line("12:45"), line("—")], imageSize: size) == nil)
     }
 
     @Test func longNameIsCutAtWord() throws {
-        let name = try #require(Heuristics.name(for: [line(String(repeating: "slovo ", count: 30))], imageSize: size))
-        #expect(name.count <= 61 && name.hasSuffix("slovo…"))
+        let name = try #require(Heuristics.name(for: [line(String(repeating: "word ", count: 30))], imageSize: size))
+        #expect(name.count <= 61 && name.hasSuffix("word…"))
     }
 
     @Test func tags() {
-        #expect(Heuristics.tags(for: [line("FAKTURA č. 1"), line("info@example.com")]) == ["Faktura", "E-mail"])
+        #expect(Heuristics.tags(for: [line("FAKTURA č. 1"), line("info@example.com")]) == ["Invoice", "Email"])
         #expect(Heuristics.tags(for: [line("Došlo k chybě, chybí soubor")]).isEmpty)
-        #expect(Heuristics.tags(for: [line("func a() {"), line("let x = 1;"), line("return x;")]) == ["Kód"])
+        #expect(Heuristics.tags(for: [line("func a() {"), line("let x = 1;"), line("return x;")]) == ["Code"])
         #expect(Heuristics.tags(for: [line("https://example.com")]) == ["Web"])
     }
 
     @Test func hiddenTextIsNotVisible() {
-        let insight = Insight(lines: [line("nahoře", y: 0), line("tajné", y: 100), line("dole", y: 900)])
+        let insight = Insight(lines: [line("top", y: 0), line("secret", y: 100), line("bottom", y: 900)])
         let blur = Annotation(kind: .blur, start: CGPoint(x: 150, y: 110), end: CGPoint(x: 90, y: 90), color: RGBA(0, 0, 0), width: 4)
         let document = EditDocument(crop: CGRect(x: 0, y: 0, width: 1000, height: 500), annotations: [blur])
-        #expect(insight.visibleText(in: document) == "nahoře")
-        #expect(insight.visibleText(in: EditDocument()) == "nahoře\ntajné\ndole")
+        #expect(insight.visibleText(in: document) == "top")
+        #expect(insight.visibleText(in: EditDocument()) == "top\nsecret\nbottom")
     }
 
     @Test func partlyCroppedLineIsHidden() {
-        let wide = Insight.Line(text: "Heslo k účtu abc123", rect: CGRect(x: 0, y: 0, width: 1000, height: 30))
-        let edge = Insight.Line(text: "Přesně po okraj", rect: CGRect(x: -2, y: 50, width: 602, height: 30))
+        let wide = Insight.Line(text: "Account password abc123", rect: CGRect(x: 0, y: 0, width: 1000, height: 30))
+        let edge = Insight.Line(text: "Exactly to the edge", rect: CGRect(x: -2, y: 50, width: 602, height: 30))
         let document = EditDocument(crop: CGRect(x: 0, y: 0, width: 600, height: 500))
-        #expect(Insight(lines: [wide, edge]).visibleText(in: document) == "Přesně po okraj")
+        #expect(Insight(lines: [wide, edge]).visibleText(in: document) == "Exactly to the edge")
     }
 
     @Test func nameRevealsHiddenText() {
-        let insight = Insight(lines: [line("Jan Vzorový – výpis", y: 0), line("Zůstatek na účtu", y: 300)])
+        let insight = Insight(lines: [line("John Sample – statement", y: 0), line("Account balance", y: 300)])
         let blur = Annotation(kind: .blur, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 900, y: 60), color: RGBA(0, 0, 0), width: 4)
         let hidden = EditDocument(annotations: [blur])
-        #expect(insight.isRevealed(by: "Jan Vzorový – vý…", in: hidden))
-        #expect(!insight.isRevealed(by: "Zůstatek na účtu", in: hidden))
-        #expect(!insight.isRevealed(by: "Jan Vzorový", in: EditDocument()))
+        #expect(insight.isRevealed(by: "John Sample – st…", in: hidden))
+        #expect(!insight.isRevealed(by: "Account balance", in: hidden))
+        #expect(!insight.isRevealed(by: "John Sample", in: EditDocument()))
     }
 
     @Test func webAddressIsNeverLoaded() {
@@ -69,7 +69,7 @@ private func line(_ text: String, y: CGFloat = 0, height: CGFloat = 20) -> Insig
 
     @Test func searchCoversNameTagsAndText() {
         let a = ShotItem(number: 1, name: "Žluťoučký kůň", createdAt: .now, source: .area, pixelWidth: 1, pixelHeight: 1, scale: 1)
-        let b = ShotItem(number: 2, name: "Snímek", createdAt: .now, source: .area, pixelWidth: 1, pixelHeight: 1, scale: 1)
+        let b = ShotItem(number: 2, name: "Screenshot", createdAt: .now, source: .area, pixelWidth: 1, pixelHeight: 1, scale: 1)
         var index = SearchIndex()
         index.update(a, nil)
         index.update(b, Insight(lines: [line("Splatnost příští týden")], tags: ["Faktura"]))
@@ -83,11 +83,11 @@ private func line(_ text: String, y: CGFloat = 0, height: CGFloat = 20) -> Insig
         let root = FileManager.default.temporaryDirectory.appending(path: "zaber-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = LibraryStore(root: root)
-        let item = ShotItem(number: 1, name: "Výchozí", createdAt: .now, source: .area, pixelWidth: 4, pixelHeight: 4, scale: 1)
+        let item = ShotItem(number: 1, name: "Default", createdAt: .now, source: .area, pixelWidth: 4, pixelHeight: 4, scale: 1)
         try await store.add(makeImage(4, 4), item: item)
-        _ = try await store.rename(item, to: "Můj název")
-        #expect(try await store.rename(item.id, from: "Výchozí", to: "Automatický") == nil)
-        #expect(try await store.list().items[0].name == "Můj název")
+        _ = try await store.rename(item, to: "My name")
+        #expect(try await store.rename(item.id, from: "Default", to: "Automatic") == nil)
+        #expect(try await store.list().items[0].name == "My name")
         let insight = Insight(lines: [line("a")], tags: ["B"])
         try await store.save(insight, for: item.id)
         #expect(try await store.list().insights[item.id] == insight)

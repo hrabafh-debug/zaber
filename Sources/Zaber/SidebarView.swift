@@ -1,6 +1,7 @@
 import SwiftUI
+import ZaberCore
 
-/// Čtyři úkoly a Nastavení.
+/// Four tasks and Settings.
 struct SidebarView: View {
     static let width: CGFloat = 186
     @Bindable var model: AppModel
@@ -12,9 +13,9 @@ struct SidebarView: View {
             }
             Spacer(minLength: 12)
             if !model.sharing.shares.isEmpty {
-                row("Sdílí se: \(model.sharing.shares.count)", symbol: "link", selected: model.section == .all && model.filter == .shared) { model.section = .all; model.query = ""; model.filter = .shared }
+                row(L("Shared: \(model.sharing.shares.count)"), symbol: "link", selected: model.section == .all && model.filter == .shared) { model.section = .all; model.query = ""; model.filter = .shared }
             }
-            row("Nastavení", symbol: "gearshape.fill", selected: false) { model.openSettings() }
+            row(L("Settings"), symbol: "gearshape.fill", selected: false) { model.openSettings() }
         }
         .padding(.horizontal, 12).padding(.top, 14).padding(.bottom, 14)
         .frame(width: Self.width)

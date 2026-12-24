@@ -9,13 +9,13 @@
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.2</string>
 <key>CFBundleVersion</key><string>2</string>
-<key>CFBundleDevelopmentRegion</key><string>cs</string>
-<key>CFBundleLocalizations</key><array><string>cs</string></array>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>cs</string></array>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSUIElement</key><true/>
-<key>NSMicrophoneUsageDescription</key><string>Záběr nahrává mikrofon jen během nahrávání obrazovky, když ho zapnete. Zvuk zůstává v tomto Macu.</string>
-<key>NSCameraUsageDescription</key><string>Záběr přidává obraz z kamery do nahrávky obrazovky, když ji zapnete. Obraz zůstává v tomto Macu.</string>
-<key>NSLocalNetworkUsageDescription</key><string>Záběr používá místní síť jen tehdy, když vytvoříte odkaz ke sdílení.</string>
+<key>NSMicrophoneUsageDescription</key><string>Záběr records the microphone only during screen recording and only when you turn it on. The sound stays on this Mac.</string>
+<key>NSCameraUsageDescription</key><string>Záběr adds the camera picture to a screen recording when you turn it on. The picture stays on this Mac.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Záběr uses the local network only when you create a sharing link.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/><key>NSAllowsLocalNetworking</key><true/></dict>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

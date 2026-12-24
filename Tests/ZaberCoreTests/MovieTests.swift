@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import ZaberCore
 
-/// Zkušební záznam: v daných časech bílý záblesk a zároveň pípnutí.
+/// A test recording: a white flash and a beep together at the given times.
 func makeMovie(_ url: URL, duration: Double, marks: [Double], fps: Int = 20, size: Int = 160) async throws {
     let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
     let video = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size, AVVideoHeightKey: size])
@@ -54,7 +54,7 @@ func makeMovie(_ url: URL, duration: Double, marks: [Double], fps: Int = 20, siz
     guard writer.status == .completed else { throw writer.error! }
 }
 
-/// Časy, kdy se obraz rozsvítí a kdy začne zvuk.
+/// The times when the picture lights up and when the sound starts.
 func measureMarks(_ url: URL, threshold: Float = 0.3) async throws -> (flashes: [Double], beeps: [Double]) {
     let asset = AVURLAsset(url: url), reader = try AVAssetReader(asset: asset)
     let video = AVAssetReaderTrackOutput(track: try await asset.loadTracks(withMediaType: .video)[0], outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
@@ -102,7 +102,7 @@ struct MovieTests {
         #expect(project.duration == 7 && project.sourceTime(4) == 7)
         #expect(project.outputTime(4) == nil && project.outputTime(8) == 5)
         project.trim(1, start: 1, sourceDuration: 10)
-        #expect(project.segments[1].start == 3, "nesmí překrýt předchozí úsek")
+        #expect(project.segments[1].start == 3, "must not overlap the previous segment")
         project.trim(1, end: 99, sourceDuration: 10)
         #expect(project.segments[1].end == 10)
         let removals = [project.removeSegment(0), project.removeSegment(0)]
@@ -137,7 +137,7 @@ struct MovieTests {
         #expect(project.zooms[0].span.start == 0 && project.zooms[0].span.end <= zooms[1].span.start)
     }
 
-    /// Mezi blízkými kliknutími obraz přejede, neoddálí se; po delší pauze se oddálí.
+    /// Between nearby clicks the picture glides without zooming out; after a longer pause it zooms out.
     @Test func closeZoomsPanWithoutPullingBack() {
         func click(_ time: Double, _ x: Double, _ y: Double) -> CursorTrack.Sample { .init(time: time, x: x, y: y, click: true) }
         var project = MovieProject(duration: 20)
@@ -162,7 +162,7 @@ struct MovieTests {
 
     @Test func projectSurvivesSaving() throws {
         var project = MovieProject(duration: 5, style: FrameStyle(background: .solid(RGBA(1, 0, 0))))
-        project.titles = [Title(text: "Ahoj", span: TimeSpan(0, 2))]; project.motion = .swing
+        project.titles = [Title(text: "Ahoy", span: TimeSpan(0, 2))]; project.motion = .swing
         #expect(try JSONDecoder().decode(MovieProject.self, from: JSONEncoder().encode(project)) == project)
     }
 
@@ -187,7 +187,7 @@ struct MovieTests {
         let folder = try folder(); defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appending(path: "a.mov")
         try await makeMovie(url, duration: 12, marks: [1, 5, 9])
-        // Kliknutí ve vystřižené části, dvojklik a kliknutí těsně před koncem.
+        // Clicks in a cut-out part, a double click and a click just before the end.
         let clicks = CursorTrack(samples: [1, 5, 9, 9.15, 11.95].map { .init(time: $0, x: 0.5, y: 0.5, click: true) })
         var project = MovieProject(duration: 12)
         #expect(project.clickVolume == MovieProject.defaultClickVolume)
@@ -214,7 +214,7 @@ struct MovieTests {
         #expect(MovieProject(duration: 5, hasMicrophone: true).clickVolume == 0)
     }
 
-    /// Přijetí etapy 3: ani po 10 minutách se zvuk a obraz nerozejdou.
+    /// Stage 3 acceptance: sound and picture don't drift apart even after 10 minutes.
     @Test func tenMinutesStayInSync() async throws {
         let folder = try folder(); defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appending(path: "a.mov")
@@ -226,7 +226,7 @@ struct MovieTests {
         let marks = try await measureMarks(output)
         try #require(marks.flashes.count == times.count && marks.beeps.count == times.count, "\(marks)")
         let drift = zip(marks.flashes, marks.beeps).map { abs($0 - $1) }.max()!
-        print("ROZDÍL PO 10 MIN:", drift)
+        print("DRIFT AFTER 10 MIN:", drift)
         #expect(drift < 0.045)
     }
 
@@ -248,7 +248,7 @@ struct MovieTests {
         return ctx.makeImage()!
     }
 
-    /// Video bez pohybu musí vypadat stejně jako obrázek ze stejného stylu.
+    /// A video without motion must look the same as an image made with the same style.
     @Test func frameMatchesStillRenderer() throws {
         let image = solid(800, 500, 0.8), style = FrameStyle(background: .gradient([RGBA(1, 0.5, 0.2), RGBA(0.2, 0.1, 0.6)]), padding: 0.1, cornerRadius: 0.05, shadow: 0.8)
         var project = MovieProject(duration: 2, style: style); project.showsCursor = false
@@ -267,11 +267,11 @@ struct MovieTests {
         #expect(Double(different) / Double(a.count) < 0.002, "\(different)")
     }
 
-    /// Přijetí etapy 5: 60 snímků za sekundu při 1440p.
+    /// Stage 5 acceptance: 60 frames per second at 1440p.
     @Test func renderingIsFastEnough() throws {
         let image = solid(2560, 1440, 0.7)
         var project = MovieProject(duration: 10, style: FrameStyle(background: .gradient([RGBA(1, 0.5, 0.2), RGBA(0.2, 0.1, 0.6)]), padding: 0.08))
-        project.motion = .float; project.titles = [Title(text: "Ukázka", span: TimeSpan(0, 10))]
+        project.motion = .float; project.titles = [Title(text: "Sample", span: TimeSpan(0, 10))]
         project.zooms = [Zoom(span: TimeSpan(0, 10), scale: 1.5, center: CGPoint(x: 0.4, y: 0.4))]
         let renderer = MovieRenderer(project: project, sourceSize: CGSize(width: 2560, height: 1440), cursor: CursorTrack(samples: [.init(time: 0, x: 0.5, y: 0.5, click: true)]), still: image, maxSide: 2560)
         var buffer: CVPixelBuffer?
@@ -282,20 +282,20 @@ struct MovieTests {
         for index in 0..<120 { render(index) }
         CVPixelBufferLockBaseAddress(buffer!, .readOnly); CVPixelBufferUnlockBaseAddress(buffer!, .readOnly)
         let perFrame = (ContinuousClock.now - start) / 120
-        print("SNÍMEK 1440p:", perFrame)
+        print("FRAME 1440p:", perFrame)
         #expect(perFrame < .milliseconds(16.6))
     }
 
     @Test func recordingIsFinishedAndRecovered() async throws {
         let folder = try folder(); defer { try? FileManager.default.removeItem(at: folder) }
         let store = LibraryStore(root: folder)
-        let item = ShotItem(number: 1, name: "Nahrávka", createdAt: Date(timeIntervalSince1970: 1000), source: .recording, pixelWidth: 1, pixelHeight: 1, scale: 2)
+        let item = ShotItem(number: 1, name: "Recording", createdAt: Date(timeIntervalSince1970: 1000), source: .recording, pixelWidth: 1, pixelHeight: 1, scale: 2)
         let draft = try await store.beginRecording(item, project: MovieProject(duration: 0, hasSystemAudio: true))
         try await makeMovie(draft.screen, duration: 6, marks: [1])
         try Data((CursorTrack.Sample(time: 0, x: 0.1, y: 0.1).line + CursorTrack.Sample(time: 3, x: 0.5, y: 0.5, click: true).line).utf8).write(to: draft.cursor)
-        #expect(await store.unfinishedRecordings().isEmpty, "vlastní běžící nahrávka se neobnovuje")
+        #expect(await store.unfinishedRecordings().isEmpty, "the app's own running recording is not recovered")
         #expect(try await store.list().items.isEmpty)
-        // Proces, který už neběží.
+        // A process that is no longer running.
         try Data("99999999".utf8).write(to: draft.folder.appending(path: "pid"))
         let found = try #require(await store.unfinishedRecordings().first)
         let finished = try await store.finishRecording(found)
@@ -308,10 +308,10 @@ struct MovieTests {
     }
 }
 
-/// Změří hotový soubor: ZABER_MERENI=<soubor.mov>
-@Test(.enabled(if: ProcessInfo.processInfo.environment["ZABER_MERENI"] != nil)) func measureFile() async throws {
-    let marks = try await measureMarks(URL(filePath: ProcessInfo.processInfo.environment["ZABER_MERENI"]!), threshold: 0.006)
-    print("ZÁBLESKY", marks.flashes, "\nPÍPNUTÍ", marks.beeps)
+/// Measures a finished file: ZABER_MEASURE=<file.mov>
+@Test(.enabled(if: ProcessInfo.processInfo.environment["ZABER_MEASURE"] != nil)) func measureFile() async throws {
+    let marks = try await measureMarks(URL(filePath: ProcessInfo.processInfo.environment["ZABER_MEASURE"]!), threshold: 0.006)
+    print("FLASHES", marks.flashes, "\nBEEPS", marks.beeps)
     let pairs = marks.flashes.compactMap { flash in marks.beeps.min { abs($0 - flash) < abs($1 - flash) }.map { $0 - flash } }
-    print("ROZDÍL", pairs.map { Int(($0 * 1000).rounded()) }, "ms")
+    print("DIFFERENCE", pairs.map { Int(($0 * 1000).rounded()) }, "ms")
 }

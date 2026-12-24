@@ -4,8 +4,8 @@ import Testing
 @testable import Zaber
 @testable import ZaberCore
 
-/// Smyšlený obsah ve tvaru okna aplikace, jen pro testy a kontrolní snímky.
-func sampleImage(_ width: Int = 1200, _ height: Int = 800, hue: CGFloat = 0.58, title: String = "Ukázková data") -> CGImage {
+/// Made-up content in the shape of an app window, only for tests and check screenshots.
+func sampleImage(_ width: Int = 1200, _ height: Int = 800, hue: CGFloat = 0.58, title: String = "Sample data") -> CGImage {
     let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     let w = CGFloat(width), h = CGFloat(height)
@@ -28,7 +28,7 @@ final class Fixture {
     let root = FileManager.default.temporaryDirectory.appending(path: "zaber-ui-\(UUID().uuidString)")
     let suite = "zaber-test-\(UUID().uuidString)"
     let app: AppModel
-    /// Bez skutečného čtení textu, to má vlastní test.
+    /// Without real text reading, that has its own test.
     init(lines: [Insight.Line] = []) {
         app = AppModel(root: root, defaults: UserDefaults(suiteName: suite)!, sharesOnlyLocally: true)
         app.readText = { _ in lines }
@@ -150,7 +150,7 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         #expect(model.document.annotations.count == 1)
     }
 
-    /// Delší popisek se při psaní nesmí v poli posunout, jinak zmizí jeho začátek. Měří se vykreslené pixely, rozměry polí chybu neukážou.
+    /// A longer label must not shift inside the field while typing, otherwise its start disappears. Rendered pixels are measured, field dimensions wouldn't show the bug.
     @Test func wholeTextIsVisibleWhileTyping() async throws {
         let fixture = Fixture(); defer { fixture.clean() }
         let window = try await fixture.editor()
@@ -158,7 +158,7 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         window.model.tool = .text
         window.mouse(.leftMouseDown, CGPoint(x: 100, y: 100))
         let field = try #require(window.canvas.subviews.first as? NSTextField), editor = try #require(field.currentEditor() as? NSTextView)
-        for letter in "Větší tlačítko" {
+        for letter in "Bigger buttons" {
             editor.insertText(String(letter), replacementRange: NSRange(location: NSNotFound, length: 0))
             try await Task.sleep(for: .milliseconds(25))
         }
@@ -167,7 +167,7 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         let inked = (0..<bitmap.pixelsWide).filter { x in (0..<bitmap.pixelsHigh).contains { (bitmap.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.4 } }
         let drawn = CGFloat(try #require(inked.last) - inked[0]) / CGFloat(bitmap.pixelsWide) * area.width
         let expected = (field.stringValue as NSString).size(withAttributes: [.font: try #require(field.font)]).width
-        #expect(drawn > expected * 0.9, "vykresleno \(drawn) z \(expected) bodů")
+        #expect(drawn > expected * 0.9, "drew \(drawn) of \(expected) points")
         func hit(_ x: CGFloat) -> NSView? { window.canvas.hitTest(window.canvas.convert(CGPoint(x: field.frame.minX + x, y: field.frame.midY), to: window.canvas.superview)) }
         #expect(hit(20)?.isDescendant(of: field) == true)
         #expect(hit(expected + 60) === window.canvas)
@@ -180,7 +180,7 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         for x in [100, 200, 300] { window.mouse(.leftMouseDown, CGPoint(x: x, y: 100)); window.mouse(.leftMouseUp, CGPoint(x: x, y: 100)) }
         #expect(model.document.annotations.map(\.text) == ["1", "2", "3"])
         let before = model.document
-        for value in [0.1, 0.15, 0.2] { model.change(coalescing: "Odsazení") { $0.style.padding = value } }
+        for value in [0.1, 0.15, 0.2] { model.change(coalescing: "Padding") { $0.style.padding = value } }
         model.undo()
         #expect(model.document == before)
     }
@@ -234,7 +234,7 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         let model = try await fixture.editor().model
         var errors = 0
         model.reportError = { _, _ in errors += 1 }
-        let folder = fixture.app.store.folder(model.item.id), aside = fixture.root.appending(path: "stranou")
+        let folder = fixture.app.store.folder(model.item.id), aside = fixture.root.appending(path: "aside")
         try FileManager.default.moveItem(at: folder, to: aside)
         model.change { $0.style.background = .solid(RGBA(1, 0, 0)) }
         await model.flush()
@@ -261,12 +261,12 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         let fit = canvas.zoom
         #expect(fit < 0.1 && !canvas.isZoomed)
 
-        // Místo pod kotvou se při přiblížení nehne.
+        // The spot under the anchor doesn't move while zooming.
         let anchor = CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY), under = canvas.imagePoint(anchor)
         canvas.setZoom(1, anchor: anchor)
         #expect(canvas.zoom == 1 && near(canvas.imagePoint(anchor), under))
 
-        // Posun končí na okraji a zpátky reaguje hned.
+        // Panning stops at the edge and responds right away on the way back.
         canvas.pan(by: CGSize(width: 0, height: 100_000))
         #expect(canvas.origin.y == CanvasView.margin)
         canvas.pan(by: CGSize(width: 0, height: -50))
@@ -274,18 +274,18 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         canvas.pan(by: CGSize(width: 0, height: -100_000))
         #expect(abs(canvas.viewPoint(CGPoint(x: 0, y: 9900)).y - (canvas.bounds.height - CanvasView.bottomMargin)) < 0.01)
 
-        // Značky sedí i v přiblíženém a posunutém snímku.
+        // Markup stays in place in a zoomed and panned screenshot too.
         model.tool = .rectangle
         window.drag(CGPoint(x: 700, y: 9500), CGPoint(x: 900, y: 9700))
         #expect(near(model.document.annotations[0].start, CGPoint(x: 700, y: 9500)))
 
-        // Tažení prázdného místa posouvá, nic nekreslí.
+        // Dragging an empty spot pans and draws nothing.
         model.tool = .select
         let before = canvas.origin
         window.mouse(.leftMouseDown, CGPoint(x: 600, y: 9300)); window.mouse(.leftMouseDragged, CGPoint(x: 600, y: 9400)); window.mouse(.leftMouseUp, CGPoint(x: 600, y: 9400))
         #expect(canvas.origin.y == before.y + 100 && model.document.annotations.count == 1)
 
-        // Kolečko posouvá, s ⌘ přibližuje.
+        // The scroll wheel pans, with ⌘ it zooms.
         func wheel(_ dy: Int32, flags: CGEventFlags = []) throws {
             let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0))
             event.flags = flags
@@ -327,11 +327,11 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 300, y: 200)))
         view.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 100, y: 50)))
         view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 100, y: 50)))
-        guard case .area(let part, let scale, let rect, _) = await running.value else { Issue.record("Výběr nic nevrátil"); return }
+        guard case .area(let part, let scale, let rect, _) = await running.value else { Issue.record("The selection returned nothing"); return }
         #expect(part.width == 400 && part.height == 300 && scale == 2 && rect == CGRect(x: 100, y: 50, width: 200, height: 150))
     }
 
-    /// Kreslení velkého snímku musí stačit na plynulé tažení.
+    /// Drawing a large screenshot has to be fast enough for smooth dragging.
     @Test func drawingLargeImageIsFast() {
         let image = sampleImage(5120, 2880)
         let document = EditDocument(style: FrameStyle(background: Palette.backgrounds[3].value), annotations: [
@@ -339,11 +339,11 @@ private func near(_ a: CGPoint, _ b: CGPoint) -> Bool { hypot(a.x - b.x, a.y - b
         ])
         let start = ContinuousClock.now
         for _ in 0..<10 { _ = Renderer.render(image: image, document: document, maxSide: 1800) }
-        print("KRESLENÍ 5K:", (ContinuousClock.now - start) / 10)
+        print("DRAWING 5K:", (ContinuousClock.now - start) / 10)
     }
 }
 
-/// Okno i s tlačítkem, které z něj vyčnívá.
+/// A window including the button that sticks out of it.
 func picture(of window: NSWindow) throws -> NSBitmapImageRep {
     let parts = [window] + (window.childWindows ?? []).filter(\.isVisible), area = parts.reduce(window.frame) { $0.union($1.frame) }
     let scale = window.backingScaleFactor
@@ -359,44 +359,44 @@ func picture(of window: NSWindow) throws -> NSBitmapImageRep {
     return bitmap
 }
 
-/// ZABER_SNIMKY=<složka> swift test --filter Screens
-@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["ZABER_SNIMKY"] != nil)) struct Screens {
+/// ZABER_SCREENSHOTS=<folder> swift test --filter Screens
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["ZABER_SCREENSHOTS"] != nil)) struct Screens {
     func shoot(_ window: NSWindow, _ name: String, size: CGSize) async throws {
         window.setContentSize(size)
         window.orderFrontRegardless()
         try await Task.sleep(for: .milliseconds(900))
         let bitmap = try picture(of: window)
-        let folder = URL(filePath: ProcessInfo.processInfo.environment["ZABER_SNIMKY"]!)
+        let folder = URL(filePath: ProcessInfo.processInfo.environment["ZABER_SCREENSHOTS"]!)
         try bitmap.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "\(name).png"))
     }
 
     @Test func all() async throws {
         _ = NSApplication.shared
-        let sample = ["Přehled objednávek", "Zákazník: Ukázková s. r. o.", "Splatnost 14. 1. 2027", "info@example.com", "Celkem 12 500 Kč"]
+        let sample = ["Order overview", "Customer: Sample Ltd.", "Payment due 14 Jan 2027", "info@example.com", "Total $12,500"]
         let fixture = Fixture(lines: sample.map { Insight.Line(text: $0, rect: CGRect(x: 0, y: 0, width: 10, height: 10)) }); defer { fixture.clean() }
         let settings = SettingsWindow(model: fixture.app)
-        try await shoot(settings, "nastaveni", size: CGSize(width: 500, height: 520))
+        try await shoot(settings, "settings", size: CGSize(width: 500, height: 520))
         settings.close()
         let empty = LibraryWindow(model: fixture.app)
         fixture.app.hasPermission = false
         await fixture.app.reload()
-        try await shoot(empty, "prazdna", size: CGSize(width: 1000, height: 640))
+        try await shoot(empty, "empty", size: CGSize(width: 1000, height: 640))
         for section in LibrarySection.allCases {
             fixture.app.hasPermission = true
             fixture.app.section = section
-            try await shoot(empty, "cast-\(section.rawValue)", size: CGSize(width: 1000, height: 640))
+            try await shoot(empty, "section-\(section.rawValue)", size: CGSize(width: 1000, height: 640))
         }
         fixture.app.section = .home
-        try await shoot(empty, "uvod-maly", size: CGSize(width: 780, height: 520))
-        for (section, name) in [(LibrarySection.recording, "nahravani"), (.web, "web")] {
+        try await shoot(empty, "home-small", size: CGSize(width: 780, height: 520))
+        for (section, name) in [(LibrarySection.recording, "recording"), (.web, "web")] {
             fixture.app.section = section
-            try await shoot(empty, "\(name)-maly", size: CGSize(width: 780, height: 520))
+            try await shoot(empty, "\(name)-small", size: CGSize(width: 780, height: 520))
         }
         fixture.app.section = .home
-        try await shoot(empty, "uvod-velky", size: CGSize(width: 1500, height: 900))
+        try await shoot(empty, "home-large", size: CGSize(width: 1500, height: 900))
         fixture.app.section = .all
         fixture.app.hasPermission = true
-        let names = ["Přehled objednávek", "Snímek 22. 12. 2026 14.05.10", "Chyba při přihlášení", "Velmi dlouhý název snímku, který se do políčka nevejde", "Mobilní rozvržení", "Panorama", "Nastavení účtu"]
+        let names = ["Order overview", "Screenshot 2026-12-22 at 14.05.10", "Login error", "A very long screenshot name that does not fit into its field", "Mobile layout", "Panorama", "Account settings"]
         for (index, name) in names.enumerated() {
             fixture.app.defaultStyle = index % 3 == 1 ? FrameStyle(background: Palette.backgrounds[3 + index % 5].value) : FrameStyle()
             let size = index == 4 ? (500, 1000) : index == 5 ? (2000, 500) : (1200, 800)
@@ -405,13 +405,13 @@ func picture(of window: NSWindow) throws -> NSBitmapImageRep {
         await fixture.app.waitForAnalysis()
         fixture.app.selection = fixture.app.items[2].id
         await fixture.app.share(fixture.app.items[2], lifetime: .day, allowsComments: true)
-        try await shoot(empty, "knihovna", size: CGSize(width: 1000, height: 640))
+        try await shoot(empty, "library", size: CGSize(width: 1000, height: 640))
         fixture.app.showsDetail = true
-        try await shoot(empty, "knihovna-podrobnosti", size: CGSize(width: 1000, height: 640))
+        try await shoot(empty, "library-details", size: CGSize(width: 1000, height: 640))
         fixture.app.showsDetail = false
         let sheet = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 480, height: 330), styleMask: [.borderless], backing: .buffered, defer: false)
         sheet.isReleasedWhenClosed = false
-        for (index, name) in [(2, "sdileni"), (0, "sdileni-nove")] {
+        for (index, name) in [(2, "sharing"), (0, "sharing-new")] {
             sheet.contentViewController = NSWindow.hosting(ShareSheet(model: fixture.app, item: fixture.app.items[index]))
             try await shoot(sheet, name, size: CGSize(width: 480, height: index == 0 ? 280 : 300))
         }
@@ -419,12 +419,12 @@ func picture(of window: NSWindow) throws -> NSBitmapImageRep {
         let card = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 232, height: 196), styleMask: [.borderless], backing: .buffered, defer: false)
         card.isReleasedWhenClosed = false
         card.contentViewController = NSWindow.hosting(QuickCard(model: fixture.app, id: fixture.app.items[0].id) {})
-        try await shoot(card, "nahled", size: CGSize(width: 232, height: 196))
+        try await shoot(card, "preview", size: CGSize(width: 232, height: 196))
         card.close()
-        try await shoot(empty, "knihovna-mala", size: CGSize(width: 780, height: 520))
+        try await shoot(empty, "library-small", size: CGSize(width: 780, height: 520))
         empty.close()
 
-        let window = try await fixture.editor(sampleImage(2400, 1500, title: "Přehled objednávek (ukázka)"))
+        let window = try await fixture.editor(sampleImage(2400, 1500, title: "Order overview (sample)"))
         let model = window.model
         window.setContentSize(CGSize(width: 1120, height: 740))
         window.contentView?.layoutSubtreeIfNeeded()
@@ -434,30 +434,30 @@ func picture(of window: NSWindow) throws -> NSBitmapImageRep {
         model.tool = .step; window.mouse(.leftMouseDown, CGPoint(x: 580, y: 430)); window.mouse(.leftMouseUp, CGPoint(x: 580, y: 430))
         model.tool = .ellipse; window.drag(CGPoint(x: 60, y: 200), CGPoint(x: 460, y: 400))
         model.tool = .text; window.mouse(.leftMouseDown, CGPoint(x: 1750, y: 980))
-        (window.canvas.subviews.first as? NSTextField)?.stringValue = "Tady to\nzkontrolujte"
+        (window.canvas.subviews.first as? NSTextField)?.stringValue = "Check\nthis here"
         window.canvas.commitText()
         model.tool = .arrow; window.drag(CGPoint(x: 1900, y: 960), CGPoint(x: 1560, y: 800))
         model.tool = .select; model.selection = model.document.annotations.last?.id
         try await shoot(window, "editor", size: CGSize(width: 1120, height: 740))
-        try await shoot(window, "editor-maly", size: CGSize(width: 680, height: 480))
+        try await shoot(window, "editor-small", size: CGSize(width: 680, height: 480))
         window.close()
 
         let long = try await fixture.editor(sampleImage(2880, 19826))
-        try await shoot(long, "editor-dlouhy", size: CGSize(width: 1120, height: 740))
+        try await shoot(long, "editor-long", size: CGSize(width: 1120, height: 740))
         long.canvas.zoomToWidth()
-        try await shoot(long, "editor-dlouhy-sirka", size: CGSize(width: 1120, height: 740))
+        try await shoot(long, "editor-long-width", size: CGSize(width: 1120, height: 740))
         long.canvas.setZoom(1)
         let start = ContinuousClock.now
         let bitmap = try #require(long.canvas.bitmapImageRepForCachingDisplay(in: long.canvas.bounds))
         for _ in 0..<10 { long.canvas.pan(by: CGSize(width: 0, height: -40)); long.canvas.cacheDisplay(in: long.canvas.bounds, to: bitmap) }
-        print("POSUN DLOUHÉHO:", (ContinuousClock.now - start) / 10)
-        try await shoot(long, "editor-dlouhy-detail", size: CGSize(width: 1120, height: 740))
+        print("PANNING A LONG PAGE:", (ContinuousClock.now - start) / 10)
+        try await shoot(long, "editor-long-detail", size: CGSize(width: 1120, height: 740))
         long.close()
     }
 
-    /// Podklady ikony: iconutil -c icns <složka>/Zaber.iconset -o Support/Zaber.icns
+    /// Icon sources: iconutil -c icns <folder>/Zaber.iconset -o Support/Zaber.icns
     @Test func icon() throws {
-        let folder = URL(filePath: ProcessInfo.processInfo.environment["ZABER_SNIMKY"]!).appending(path: "Zaber.iconset")
+        let folder = URL(filePath: ProcessInfo.processInfo.environment["ZABER_SCREENSHOTS"]!).appending(path: "Zaber.iconset")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for size in [16, 32, 128, 256, 512] {
             for scale in [1, 2] {

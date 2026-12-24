@@ -22,10 +22,10 @@ struct EditorView: View {
         .tint(Palette.action)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("Zpět", systemImage: "arrow.uturn.backward") { canvas.commitText(); model.undo() }
-                    .disabled(!model.canUndo).help("Vrátit poslední úpravu (⌘Z)")
-                Button("Znovu", systemImage: "arrow.uturn.forward") { model.redo() }
-                    .disabled(!model.canRedo).help("Zopakovat úpravu (⇧⌘Z)")
+                Button("Undo", systemImage: "arrow.uturn.backward") { canvas.commitText(); model.undo() }
+                    .disabled(!model.canUndo).help("Undo the last edit (⌘Z)")
+                Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
+                    .disabled(!model.canRedo).help("Redo the edit (⇧⌘Z)")
             }
         }
     }
@@ -59,21 +59,21 @@ struct EditorView: View {
 
     private var zoomControls: some View {
         HStack(spacing: 2) {
-            zoomButton("Oddálit", symbol: "minus", help: "Oddálit (⌘−)") { canvas.zoomOut() }
+            zoomButton(L("Zoom Out"), symbol: "minus", help: L("Zoom out (⌘−)")) { canvas.zoomOut() }
             Menu {
-                Button("Celý snímek") { canvas.zoomToFit() }
-                Button("Na šířku") { canvas.zoomToWidth() }
-                Button("Skutečná velikost") { canvas.zoomToActualSize() }
+                Button("Zoom to Fit") { canvas.zoomToFit() }
+                Button("Fit Width") { canvas.zoomToWidth() }
+                Button("Actual Size") { canvas.zoomToActualSize() }
             } label: {
-                Text("\(Int((model.magnification * 100).rounded())) %").font(.callout).monospacedDigit()
+                Text("\(Int((model.magnification * 100).rounded()))%").font(.callout).monospacedDigit()
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             .frame(width: 58, height: 28)
-            .help("Zvolit přiblížení").accessibilityLabel("Přiblížení")
-            zoomButton("Přiblížit", symbol: "plus", help: "Přiblížit (⌘+)") { canvas.zoomIn() }
+            .help("Choose zoom level").accessibilityLabel("Zoom")
+            zoomButton(L("Zoom In"), symbol: "plus", help: L("Zoom in (⌘+)")) { canvas.zoomIn() }
         }
         .padding(3)
-        // Pod ovládáním může být světlý snímek, samotné sklo by nebylo čitelné.
+        // There may be a light screenshot under the controls, glass alone wouldn't be readable.
         .background(Mood.color(0x1B0B45).opacity(0.88), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .glass(11)
     }
@@ -89,7 +89,7 @@ struct EditorView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    InspectorSection("Značky") {
+                    InspectorSection(L("Markup")) {
                         HStack(spacing: 8) {
                             ForEach(Palette.inks, id: \.self) { ink in
                                 Swatch(name: ink.name, fill: AnyShapeStyle(ink.value.color), selected: currentColor == ink.value, circle: true) {
@@ -97,23 +97,23 @@ struct EditorView: View {
                                 }
                             }
                         }
-                        Picker("Tloušťka", selection: Binding(get: { currentThickness }, set: { model.setThickness($0) })) {
-                            Text("Tenká").tag(0)
-                            Text("Střední").tag(1)
-                            Text("Silná").tag(2)
+                        Picker("Thickness", selection: Binding(get: { currentThickness }, set: { model.setThickness($0) })) {
+                            Text("Thin").tag(0)
+                            Text("Medium").tag(1)
+                            Text("Thick").tag(2)
                         }
-                        .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Tloušťka značek")
+                        .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Markup thickness")
                     }
                     StyleControls(style: style) { key, body in set(coalescing: key, body) }
                     if model.document.crop != nil {
-                        Button("Zrušit ořez") { model.change { $0.crop = nil } }
+                        Button("Remove Crop") { model.change { $0.crop = nil } }
                     }
-                    Toggle("Používat vzhled pro nové snímky", isOn: Binding(
+                    Toggle("Use this style for new screenshots", isOn: Binding(
                         get: { _ = defaultChanged; return isDefaultStyle(style) },
                         set: { setDefaultStyle($0 ? style : FrameStyle()); defaultChanged += 1 }
                     ))
                     .font(.callout)
-                    .disabled(style.background == .none).help(style.background == .none ? "Nejdřív zvolte pozadí" : "")
+                    .disabled(style.background == .none).help(style.background == .none ? L("Choose a background first") : "")
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -122,13 +122,13 @@ struct EditorView: View {
             VStack(spacing: 8) {
                 Text(sizeText).font(.caption).monospacedDigit().foregroundStyle(.white.opacity(0.75))
                 Button { canvas.commitText(); Task { await model.copy() } } label: {
-                    Text(model.justCopied ? "Zkopírováno" : "Kopírovat").frame(maxWidth: .infinity)
+                    Text(model.justCopied ? L("Copied") : L("Copy")).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(GlossyButtonStyle()).help("Zkopírovat hotový obrázek (⌘C)")
-                Button { canvas.commitText(); saveAs() } label: { Text("Uložit jako…").frame(maxWidth: .infinity) }
-                    .buttonStyle(GlassButtonStyle()).help("Uložit jako PNG nebo JPEG (⌘S)")
-                Button { canvas.commitText(); animate() } label: { Text("Rozpohybovat…").frame(maxWidth: .infinity) }
-                    .buttonStyle(GlassButtonStyle()).help("Udělat ze snímku krátké video s\u{A0}pohybem a\u{A0}texty")
+                .buttonStyle(GlossyButtonStyle()).help("Copy the finished image (⌘C)")
+                Button { canvas.commitText(); saveAs() } label: { Text("Save As…").frame(maxWidth: .infinity) }
+                    .buttonStyle(GlassButtonStyle()).help("Save as PNG or JPEG (⌘S)")
+                Button { canvas.commitText(); animate() } label: { Text("Animate…").frame(maxWidth: .infinity) }
+                    .buttonStyle(GlassButtonStyle()).help("Turn the screenshot into a short video with motion and text")
             }
             .controlSize(.large)
             .padding(16)

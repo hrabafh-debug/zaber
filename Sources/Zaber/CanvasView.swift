@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import ZaberCore
 
-/// Plátno editoru. Obrázek kreslí stejný `Renderer` jako export, navíc jen značky výběru.
+/// The editor canvas. The image is drawn by the same `Renderer` as the export, with only selection marks added.
 final class CanvasView: NSView, NSTextFieldDelegate {
     let model: EditorModel
 
@@ -11,32 +11,32 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         case move(UUID, last: CGPoint)
         case handle(UUID, isStart: Bool)
         case crop(from: CGPoint, to: CGPoint)
-        /// Posouvání přiblíženého snímku; poslední místo myši v souřadnicích plátna.
+        /// Panning a zoomed screenshot; the last mouse location in canvas coordinates.
         case pan(last: CGPoint)
     }
 
     private var drag: Drag?
     private var field: NSTextField?
-    /// Šířka pole, kterou opravdu zabírá psaný text.
+    /// The width of the field that the typed text really takes up.
     private var writtenWidth: CGFloat = 0
-    /// Text, který se právě píše; do dokumentu se zapíše až po potvrzení.
+    /// Text being typed; it is only written to the document once confirmed.
     private var editing: (item: Annotation, isNew: Bool)?
     static let margin: CGFloat = 36
-    /// Dole je místo pro ovládání přiblížení.
+    /// There is room at the bottom for the zoom controls.
     static let bottomMargin: CGFloat = 60
     static let maxZoom: CGFloat = 8
-    /// Ručně zvolené přiblížení a poloha. Bez něj je vidět celý snímek.
+    /// Manually chosen zoom and position. Without it the whole screenshot is visible.
     private var viewport: (zoom: CGFloat, origin: CGPoint)?
 
     init(model: EditorModel) {
         self.model = model
         super.init(frame: .zero)
-        // Přiblížený snímek nesmí přetéct přes panely po stranách.
+        // A zoomed screenshot must not spill over the side panels.
         clipsToBounds = true
         model.onChange = { [weak self] in self?.needsDisplay = true; self?.window?.invalidateCursorRects(for: self!) }
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel("Plátno se snímkem \(model.item.name)")
+        setAccessibilityLabel(L("Canvas with the screenshot \(model.item.name)"))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -44,12 +44,12 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
-    // MARK: Souřadnice
+    // MARK: Coordinates
 
-    /// Kolik bodů okna připadá na pixel výsledku.
+    /// How many window points there are per pixel of the result.
     var zoom: CGFloat { max(fitZoom, viewport?.zoom ?? 0) }
 
-    /// Přiblížení, při kterém je vidět celý snímek.
+    /// The zoom at which the whole screenshot is visible.
     private var fitZoom: CGFloat {
         let canvas = model.layout.canvas
         let fit = min((bounds.width - 2 * Self.margin) / canvas.width, (bounds.height - Self.margin - Self.bottomMargin) / canvas.height)
@@ -64,18 +64,18 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         )
     }
 
-    /// Co se vejde, je uprostřed; co se nevejde, jde posouvat jen po okraje.
+    /// What fits is centered; what doesn't can only be panned as far as the edges.
     private static func position(_ wanted: CGFloat?, content: CGFloat, view: CGFloat, before: CGFloat, after: CGFloat) -> CGFloat {
         let free = view - before - after - content
         guard free < 0, let wanted else { return (before + free / 2).rounded() }
         return min(before, max(before + free, wanted))
     }
 
-    // MARK: Přiblížení a posun
+    // MARK: Zooming and panning
 
     var isZoomed: Bool { viewport != nil }
 
-    /// Změní přiblížení tak, aby místo pod kotvou zůstalo na místě. Bez kotvy platí střed plátna.
+    /// Changes the zoom so that the spot under the anchor stays in place. Without an anchor the canvas center is used.
     func setZoom(_ value: CGFloat, anchor: CGPoint? = nil) {
         let anchor = anchor ?? CGPoint(x: bounds.midX, y: bounds.midY)
         let old = (zoom: zoom, origin: origin)
@@ -94,10 +94,10 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     func zoomIn() { setZoom(zoom * 1.5) }
     func zoomOut() { setZoom(zoom / 1.5) }
     func zoomToFit() { viewport = nil; viewportChanged() }
-    /// Skutečná velikost: snímek je stejně velký, jako byl na obrazovce.
+    /// Actual size: the screenshot is as large as it was on screen.
     func zoomToActualSize() { setZoom(1 / model.item.scale) }
 
-    /// Přiblížení na šířku plátna, hlavně pro dlouhé stránky. Z celého snímku začne nahoře.
+    /// Zoom to the canvas width, mainly for long pages. Starts at the top when coming from the whole screenshot.
     func zoomToWidth(anchor: CGPoint? = nil) {
         let top = CGPoint(x: bounds.midX, y: origin.y)
         setZoom(min(1, (bounds.width - 2 * Self.margin) / model.layout.canvas.width), anchor: anchor ?? (isZoomed ? nil : top))
@@ -107,7 +107,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         guard isZoomed else { return }
         let from = origin
         viewport?.origin = CGPoint(x: from.x + delta.width, y: from.y + delta.height)
-        // Uložit až omezenou polohu, jinak by se za okrajem hromadil neviditelný posun.
+        // Store only the clamped position, otherwise an invisible offset would pile up past the edge.
         let limited = origin
         viewport?.origin = limited
         viewportChanged()
@@ -128,7 +128,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         setZoom(zoom * max(0.1, 1 + event.magnification), anchor: convert(event.locationInWindow, from: nil))
     }
 
-    /// Dvojité klepnutí dvěma prsty přepíná celý snímek a přiblížení.
+    /// A double tap with two fingers toggles between the whole screenshot and a zoom.
     override func smartMagnify(with event: NSEvent) {
         let anchor = convert(event.locationInWindow, from: nil)
         if isZoomed { return zoomToFit() }
@@ -139,7 +139,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     override func scrollWheel(with event: NSEvent) {
         let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
         if event.modifierFlags.contains(.command) {
-            // Dojezd po švihnutí by přibližoval dál i po zvednutí prstů.
+            // Momentum after a flick would keep zooming even after the fingers are lifted.
             guard event.momentumPhase.isEmpty else { return }
             setZoom(zoom * exp(event.scrollingDeltaY * unit * 0.01), anchor: convert(event.locationInWindow, from: nil))
         } else {
@@ -161,7 +161,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         return CGRect(x: point.x, y: point.y, width: rect.width * zoom, height: rect.height * zoom)
     }
 
-    // MARK: Kreslení
+    // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
@@ -186,9 +186,9 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     private func drawSelection(_ item: Annotation, in ctx: CGContext) {
         let area = viewRect(item.bounds).insetBy(dx: -5, dy: -5)
-        // U šipky stačí úchyty na koncích, rámeček by jen překážel.
+        // For an arrow, handles at the ends are enough, a frame would only get in the way.
         if item.kind != .arrow {
-            // Bílá pod barvou, aby byl obrys vidět na světlém i tmavém snímku.
+            // White under the color, so the outline is visible on light and dark screenshots alike.
             ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.9))
             ctx.stroke(area, width: 3)
             ctx.setStrokeColor(NSColor(Palette.action).cgColor)
@@ -215,11 +215,11 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         layoutField()
-        // Velikost se mění uprostřed rozvržení SwiftUI, popisek se proto obnoví až po něm.
+        // The size changes in the middle of a SwiftUI layout, so the label is refreshed only after it.
         Task { [weak self] in self?.reportZoom() }
     }
 
-    // MARK: Myš
+    // MARK: Mouse
 
     override func mouseDown(with event: NSEvent) {
         let location = convert(event.locationInWindow, from: nil)
@@ -249,7 +249,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
                 NSCursor.closedHand.set()
             }
         case .text:
-            // Klik mimo rozepsaný text ho jen potvrdí.
+            // A click outside the text being typed only confirms it.
             guard !wasEditing else { return }
             startEditing(Annotation(kind: .text, start: point, end: point, color: model.color, width: model.width), isNew: true)
         case .step:
@@ -293,7 +293,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         defer { drag = nil; needsDisplay = true }
         switch drag {
         case .create(let id):
-            // Pouhý klik nemá nechat neviditelný prvek.
+            // A mere click should not leave an invisible element behind.
             guard let item = model.document.annotations.first(where: { $0.id == id }),
                   hypot(item.rect.width, item.rect.height) * zoom >= 4 else { return model.cancelDrag() }
             model.endDrag()
@@ -323,7 +323,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 
-    /// Se Shiftem čtverec, kruh nebo šipka po 45 stupních.
+    /// With Shift: a square, a circle or an arrow in 45-degree steps.
     static func constrained(_ point: CGPoint, from start: CGPoint, kind: Annotation.Kind, enabled: Bool) -> CGPoint {
         guard enabled else { return point }
         let dx = point.x - start.x, dy = point.y - start.y
@@ -335,7 +335,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         return CGPoint(x: start.x + (dx < 0 ? -side : side), y: start.y + (dy < 0 ? -side : side))
     }
 
-    // MARK: Klávesnice
+    // MARK: Keyboard
 
     override func keyDown(with event: NSEvent) {
         if !handleKey(event) { super.keyDown(with: event) }
@@ -365,19 +365,19 @@ final class CanvasView: NSView, NSTextFieldDelegate {
 
     private func nudge(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
         guard let id = model.selection else {
-            // Bez výběru šipky posouvají přiblížený snímek.
+            // With nothing selected, the arrow keys pan the zoomed screenshot.
             guard isZoomed else { return false }
             pan(by: CGSize(width: -dx * 40, height: -dy * 40))
             return true
         }
-        model.change(coalescing: "posun-\(id)") { document in
+        model.change(coalescing: "move-\(id)") { document in
             guard let index = document.annotations.firstIndex(where: { $0.id == id }) else { return }
             document.annotations[index].move(by: CGSize(width: dx, height: dy))
         }
         return true
     }
 
-    // MARK: Psaní textu
+    // MARK: Typing text
 
     private func startEditing(_ item: Annotation, isNew: Bool) {
         editing = (item, isNew)
@@ -390,7 +390,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field.cell?.wraps = false
         field.cell?.isScrollable = true
         field.usesSingleLineMode = false
-        field.setAccessibilityLabel("Text popisku")
+        field.setAccessibilityLabel(L("Label text"))
         addSubview(field)
         self.field = field
         layoutField()
@@ -403,13 +403,13 @@ final class CanvasView: NSView, NSTextFieldDelegate {
         field.font = .systemFont(ofSize: editing.item.fontSize * zoom, weight: .semibold)
         let size = field.cell?.cellSize(forBounds: CGRect(x: 0, y: 0, width: 10_000, height: 10_000)) ?? .zero
         let point = viewPoint(editing.item.start)
-        // NSTextField má vnitřní okraj 2 body.
+        // NSTextField has an inner margin of 2 points.
         writtenWidth = max(40, size.width + editing.item.fontSize * zoom)
-        // Pole sahá až k okraji plátna: když při psaní teprve roste, systém dál kreslí jen původní šířku a začátek textu zmizí.
+        // The field reaches to the canvas edge: if it only grew while typing, the system would keep drawing the original width and the start of the text would disappear.
         field.frame = CGRect(x: point.x - 2, y: point.y, width: max(writtenWidth, bounds.maxX - point.x), height: size.height)
     }
 
-    /// Klik do prázdné části pole patří plátnu.
+    /// A click in the empty part of the field belongs to the canvas.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         guard let field, let hit, hit !== self, convert(point, from: superview).x > field.frame.minX + writtenWidth else { return hit }
@@ -446,7 +446,7 @@ final class CanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func endEditing() {
-        // Nejdřív zrušit stav: odebrání pole samo vyvolá konec úprav.
+        // Clear the state first: removing the field ends editing by itself.
         editing = nil
         let old = field
         field = nil

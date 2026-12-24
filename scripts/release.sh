@@ -1,6 +1,6 @@
 #!/bin/bash
-# Sestaví dist/Zaber-<verze>.dmg ke zveřejnění.
-# Podpis je místní (ad hoc), aby se do souboru nedostaly osobní údaje z vývojářského certifikátu.
+# Builds dist/Zaber-<version>.dmg for release.
+# The signature is local (ad hoc), so no personal details from a developer certificate end up in the file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ZABER_SIGN_IDENTITY=- scripts/build-app.sh

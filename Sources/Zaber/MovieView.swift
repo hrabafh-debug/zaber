@@ -26,7 +26,7 @@ private struct PlayerHost: NSViewRepresentable {
     func makeNSView(context: Context) -> View {
         let view = View()
         view.content.player = player
-        view.setAccessibilityLabel("Náhled videa")
+        view.setAccessibilityLabel(L("Video preview"))
         return view
     }
 
@@ -66,16 +66,16 @@ struct MovieView: View {
 
     private var controls: some View {
         HStack(spacing: 6) {
-            Button(model.isPlaying ? "Pozastavit" : "Přehrát", systemImage: model.isPlaying ? "pause.fill" : "play.fill") { model.toggle() }
+            Button(model.isPlaying ? L("Pause") : L("Play"), systemImage: model.isPlaying ? "pause.fill" : "play.fill") { model.toggle() }
                 .labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 17)).frame(width: 38, height: 34).glass(10, lit: true)
-                .help(model.isPlaying ? "Pozastavit (mezerník)" : "Přehrát (mezerník)")
-            Text("\(Czech.time(model.time)) / \(Czech.time(model.project.duration))").monospacedDigit().foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 8).fixedSize()
+                .help(model.isPlaying ? L("Pause (Space)") : L("Play (Space)"))
+            Text("\(Wording.time(model.time)) / \(Wording.time(model.project.duration))").monospacedDigit().foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 8).fixedSize()
             Spacer(minLength: 4)
-            action("Rozdělit", "scissors", "Rozdělit úsek v\u{A0}místě přehrávání (S)") { model.split() }
-            action("Přiblížení", "plus.magnifyingglass", "Přidat přiblížení (Z)") { model.addZoom() }
-            action("Text", "textformat", "Přidat text (T)") { model.addTitle() }
-            Button("Smazat vybrané", systemImage: "trash") { model.deleteSelected() }
-                .labelStyle(.iconOnly).buttonStyle(GlassButtonStyle()).disabled(!model.canDelete).opacity(model.canDelete ? 1 : 0.45).help("Smazat vybraný úsek, přiblížení nebo text (Delete)")
+            action(L("Split"), "scissors", L("Split the segment at the playhead (S)")) { model.split() }
+            action(L("Zoom"), "plus.magnifyingglass", L("Add zoom (Z)")) { model.addZoom() }
+            action("Text", "textformat", L("Add text (T)")) { model.addTitle() }
+            Button("Delete Selected", systemImage: "trash") { model.deleteSelected() }
+                .labelStyle(.iconOnly).buttonStyle(GlassButtonStyle()).disabled(!model.canDelete).opacity(model.canDelete ? 1 : 0.45).help("Delete the selected segment, zoom or text (Delete)")
         }
         .padding(.horizontal, 20).padding(.bottom, 10)
     }
@@ -88,17 +88,17 @@ struct MovieView: View {
         ZStack {
             Color.black.opacity(0.55).ignoresSafeArea()
             VStack(spacing: 14) {
-                Text("Ukládá se video").font(.title3.weight(.medium))
+                Text("Saving video").font(.title3.weight(.medium))
                 ProgressView(value: progress).frame(width: 240)
-                Text(progress.formatted(.percent.precision(.fractionLength(0)).locale(Locale(identifier: "cs_CZ")))).monospacedDigit().foregroundStyle(.white.opacity(0.8))
-                Button("Zrušit") { model.cancelExport() }.buttonStyle(GlassButtonStyle()).keyboardShortcut(.cancelAction)
+                Text(progress.formatted(.percent.precision(.fractionLength(0)).locale(Wording.locale))).monospacedDigit().foregroundStyle(.white.opacity(0.8))
+                Button("Cancel") { model.cancelExport() }.buttonStyle(GlassButtonStyle()).keyboardShortcut(.cancelAction)
             }
             .padding(28).background(Mood.color(0x2A0A14), in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Palette.edge))
         }
         .accessibilityAddTraits(.isModal)
     }
 
-    // MARK: Inspektor
+    // MARK: Inspector
 
     private var inspector: some View {
         VStack(spacing: 0) {
@@ -109,10 +109,10 @@ struct MovieView: View {
                     } else if let title = model.selectedTitle {
                         titlePanel(title)
                     } else {
-                        Picker("Nastavení videa", selection: $tab) {
-                            Text("Vzhled").tag(Tab.style)
-                            Text("Pohyb").tag(Tab.motion)
-                            if !model.isStill { Text("Záznam").tag(Tab.recording) }
+                        Picker("Video settings", selection: $tab) {
+                            Text("Style").tag(Tab.style)
+                            Text("Motion").tag(Tab.motion)
+                            if !model.isStill { Text("Footage").tag(Tab.recording) }
                         }
                         .pickerStyle(.segmented).labelsHidden()
                         switch tab {
@@ -127,11 +127,11 @@ struct MovieView: View {
             Divider()
             VStack(spacing: 8) {
                 Text("\(Int(model.canvas.width)) × \(Int(model.canvas.height)) px").font(.caption).monospacedDigit().foregroundStyle(.white.opacity(0.75))
-                Button { export(.mp4, 3840) } label: { Text("Uložit video…").frame(maxWidth: .infinity) }
-                    .buttonStyle(GlossyButtonStyle()).help("Uložit jako MP4 v\u{A0}plné velikosti (⌘S)")
+                Button { export(.mp4, 3840) } label: { Text("Save Video…").frame(maxWidth: .infinity) }
+                    .buttonStyle(GlossyButtonStyle()).help("Save as MP4 at full size (⌘S)")
                 HStack(spacing: 8) {
-                    Button { export(.mp4, 1920) } label: { Text("Menší MP4…").frame(maxWidth: .infinity) }.help("MP4 s\u{A0}delší stranou 1920 px")
-                    Button { export(.gif, 960) } label: { Text("GIF…").frame(maxWidth: .infinity) }.help("Animovaný GIF bez zvuku, delší strana 960 px")
+                    Button { export(.mp4, 1920) } label: { Text("Smaller…").frame(maxWidth: .infinity) }.help("MP4 with the longer side at 1920 px")
+                    Button { export(.gif, 960) } label: { Text("GIF…").frame(maxWidth: .infinity) }.help("Animated GIF without sound, longer side 960 px")
                 }
                 .buttonStyle(GlassButtonStyle())
             }
@@ -146,21 +146,21 @@ struct MovieView: View {
         HStack {
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Spacer()
-            Button("Hotovo") { model.selection = nil }.buttonStyle(GlassButtonStyle())
+            Button("Done") { model.selection = nil }.buttonStyle(GlassButtonStyle())
         }
     }
 
     @ViewBuilder private func zoomPanel(_ zoom: Zoom) -> some View {
-        back("Přiblížení")
-        LabeledSlider(title: "Velikost", value: zoom.scale, range: 1.2...4, text: String(format: "%.1f×", locale: Locale(identifier: "cs_CZ"), zoom.scale)) { value in
-            model.updateZoom(zoom.id, coalescing: "velikost") { $0.scale = value }
+        back(L("Zoom"))
+        LabeledSlider(title: L("Size"), value: zoom.scale, range: 1.2...4, text: String(format: "%.1f×", locale: Wording.locale, zoom.scale)) { value in
+            model.updateZoom(zoom.id, coalescing: "size") { $0.scale = value }
         }
         VStack(alignment: .leading, spacing: 8) {
-            Text("Místo v\u{A0}obraze")
+            Text("Position in the picture")
             FocusPad(image: frame(at: zoom.span.start + zoom.span.length / 2), ratio: model.source.size.width / model.source.size.height, zoom: zoom) { point in
-                model.updateZoom(zoom.id, coalescing: "místo") { $0.center = point }
+                model.updateZoom(zoom.id, coalescing: "place") { $0.center = point }
             }
-            Text("Přetáhněte rámeček tam, kam se má video přiblížit.").font(.callout).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+            Text("Drag the frame to where the video should zoom in.").font(.callout).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -171,74 +171,74 @@ struct MovieView: View {
 
     @ViewBuilder private func titlePanel(_ title: Title) -> some View {
         back("Text")
-        TextField("Text ve videu", text: Binding(get: { title.text }, set: { value in model.updateTitle(title.id, coalescing: "text") { $0.text = String(value.prefix(200)) } }), axis: .vertical)
+        TextField("Text in the video", text: Binding(get: { title.text }, set: { value in model.updateTitle(title.id, coalescing: "text") { $0.text = String(value.prefix(200)) } }), axis: .vertical)
             .textFieldStyle(.plain).lineLimit(2...5).padding(10)
             .background(Palette.well, in: RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.edge))
-        Picker("Umístění", selection: Binding(get: { title.position }, set: { value in model.updateTitle(title.id, coalescing: "umístění") { $0.position = value } })) {
-            Text("Nahoře").tag(Title.Position.top)
-            Text("Uprostřed").tag(Title.Position.center)
-            Text("Dole").tag(Title.Position.bottom)
+        Picker("Position", selection: Binding(get: { title.position }, set: { value in model.updateTitle(title.id, coalescing: "position") { $0.position = value } })) {
+            Text("Top").tag(Title.Position.top)
+            Text("Middle").tag(Title.Position.center)
+            Text("Bottom").tag(Title.Position.bottom)
         }
-        Picker("Příchod", selection: Binding(get: { title.animation }, set: { value in model.updateTitle(title.id, coalescing: "příchod") { $0.animation = value } })) {
-            Text("Prolnutí").tag(Title.Animation.fade)
-            Text("Vyjetí").tag(Title.Animation.slide)
-            Text("Psaní").tag(Title.Animation.typing)
+        Picker("Entrance", selection: Binding(get: { title.animation }, set: { value in model.updateTitle(title.id, coalescing: "entrance") { $0.animation = value } })) {
+            Text("Fade").tag(Title.Animation.fade)
+            Text("Slide").tag(Title.Animation.slide)
+            Text("Typing").tag(Title.Animation.typing)
         }
     }
 
     @ViewBuilder private var motionPanel: some View {
         InspectorSection("Pohyb obrazu") {
-            Picker("Pohyb", selection: Binding(get: { model.project.motion }, set: { value in model.change { $0.motion = value } })) {
-                Text("Žádný").tag(Motion.none)
-                Text("Vznášení").tag(Motion.float)
-                Text("Otočení").tag(Motion.swing)
-                Text("Vynoření").tag(Motion.rise)
+            Picker("Motion", selection: Binding(get: { model.project.motion }, set: { value in model.change { $0.motion = value } })) {
+                Text("None").tag(Motion.none)
+                Text("Float").tag(Motion.float)
+                Text("Turn").tag(Motion.swing)
+                Text("Rise").tag(Motion.rise)
             }
         }
-        InspectorSection("Naklonění") {
-            LabeledSlider(title: "Do stran", value: model.project.yaw, range: -35...35, text: "\(Int(model.project.yaw.rounded()))°") { value in model.change(coalescing: "yaw") { $0.yaw = value } }
-            LabeledSlider(title: "Dopředu", value: model.project.pitch, range: -35...35, text: "\(Int(model.project.pitch.rounded()))°") { value in model.change(coalescing: "pitch") { $0.pitch = value } }
-            if model.project.yaw != 0 || model.project.pitch != 0 { Button("Narovnat") { model.change { $0.yaw = 0; $0.pitch = 0 } }.buttonStyle(GlassButtonStyle()) }
+        InspectorSection(L("Tilt")) {
+            LabeledSlider(title: L("Sideways"), value: model.project.yaw, range: -35...35, text: "\(Int(model.project.yaw.rounded()))°") { value in model.change(coalescing: "yaw") { $0.yaw = value } }
+            LabeledSlider(title: L("Forward"), value: model.project.pitch, range: -35...35, text: "\(Int(model.project.pitch.rounded()))°") { value in model.change(coalescing: "pitch") { $0.pitch = value } }
+            if model.project.yaw != 0 || model.project.pitch != 0 { Button("Straighten") { model.change { $0.yaw = 0; $0.pitch = 0 } }.buttonStyle(GlassButtonStyle()) }
         }
         if model.project.style.background == .none {
-            Text("Naklonění a\u{A0}pohyb vyniknou s\u{A0}pozadím, zvolíte ho ve Vzhledu.").font(.callout).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
+            Text("Tilt and motion stand out with a background, which you can choose under Style.").font(.callout).foregroundStyle(.white.opacity(0.75)).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     @ViewBuilder private var recordingPanel: some View {
-        InspectorSection("Myš") {
-            Toggle("Zobrazit kurzor", isOn: toggle(\.showsCursor))
+        InspectorSection(L("Mouse")) {
+            Toggle("Show cursor", isOn: toggle(\.showsCursor))
             if model.project.showsCursor {
-                Toggle("Zvýraznit kliknutí", isOn: toggle(\.highlightsClicks))
-                LabeledSlider(title: "Velikost", value: model.project.cursorSize, range: 0.6...3) { value in model.change(coalescing: "kurzor") { $0.cursorSize = value } }
+                Toggle("Highlight clicks", isOn: toggle(\.highlightsClicks))
+                LabeledSlider(title: L("Size"), value: model.project.cursorSize, range: 0.6...3) { value in model.change(coalescing: "cursor") { $0.cursorSize = value } }
             }
             if !model.source.cursor.clicks.isEmpty {
                 let volume = model.project.clickVolume ?? 0
-                Toggle("Zvuk kliknutí", isOn: Binding(get: { volume > 0 }, set: { on in model.change { $0.clickVolume = on ? MovieProject.defaultClickVolume : 0 } }))
+                Toggle("Click sound", isOn: Binding(get: { volume > 0 }, set: { on in model.change { $0.clickVolume = on ? MovieProject.defaultClickVolume : 0 } }))
                 if volume > 0 {
-                    LabeledSlider(title: "Hlasitost", value: volume, range: 0.05...1) { value in model.change(coalescing: "klik") { $0.clickVolume = value } }
+                    LabeledSlider(title: L("Volume"), value: volume, range: 0.05...1) { value in model.change(coalescing: "click") { $0.clickVolume = value } }
                 }
-                Button("Navrhnout přiblížení z\u{A0}kliknutí") { model.suggestZooms() }.buttonStyle(GlassButtonStyle()).help("Nahradí současná přiblížení")
+                Button("Suggest Zooms from Clicks") { model.suggestZooms() }.buttonStyle(GlassButtonStyle()).help("Replaces the current zooms")
             }
         }
         if model.source.camera != nil {
-            InspectorSection("Kamera") {
-                Toggle("Zobrazit kameru", isOn: toggle(\.camera.visible))
+            InspectorSection(L("Camera")) {
+                Toggle("Show camera", isOn: toggle(\.camera.visible))
                 if model.project.camera.visible {
-                    LabeledSlider(title: "Velikost", value: model.project.camera.size, range: 0.12...0.5) { value in model.change(coalescing: "kamera") { $0.camera.size = value } }
-                    Picker("Roh", selection: Binding(get: { model.project.camera.corner }, set: { value in model.change { $0.camera.corner = value } })) {
-                        Text("Vlevo nahoře").tag(CameraStyle.Corner.topLeft)
-                        Text("Vpravo nahoře").tag(CameraStyle.Corner.topRight)
-                        Text("Vlevo dole").tag(CameraStyle.Corner.bottomLeft)
-                        Text("Vpravo dole").tag(CameraStyle.Corner.bottomRight)
+                    LabeledSlider(title: L("Size"), value: model.project.camera.size, range: 0.12...0.5) { value in model.change(coalescing: "camera") { $0.camera.size = value } }
+                    Picker("Corner", selection: Binding(get: { model.project.camera.corner }, set: { value in model.change { $0.camera.corner = value } })) {
+                        Text("Top left").tag(CameraStyle.Corner.topLeft)
+                        Text("Top right").tag(CameraStyle.Corner.topRight)
+                        Text("Bottom left").tag(CameraStyle.Corner.bottomLeft)
+                        Text("Bottom right").tag(CameraStyle.Corner.bottomRight)
                     }
                 }
             }
         }
         if model.project.hasSystemAudio || model.project.hasMicrophone {
-            InspectorSection("Hlasitost") {
-                if model.project.hasSystemAudio { LabeledSlider(title: "Zvuk Macu", value: model.project.systemVolume, range: 0...1) { value in model.change(coalescing: "zvuk") { $0.systemVolume = value } } }
-                if model.project.hasMicrophone { LabeledSlider(title: "Mikrofon", value: model.project.microphoneVolume, range: 0...1) { value in model.change(coalescing: "mikrofon") { $0.microphoneVolume = value } } }
+            InspectorSection(L("Volume")) {
+                if model.project.hasSystemAudio { LabeledSlider(title: L("Mac audio"), value: model.project.systemVolume, range: 0...1) { value in model.change(coalescing: "sound") { $0.systemVolume = value } } }
+                if model.project.hasMicrophone { LabeledSlider(title: L("Microphone"), value: model.project.microphoneVolume, range: 0...1) { value in model.change(coalescing: "microphone") { $0.microphoneVolume = value } } }
             }
         }
     }
@@ -248,7 +248,7 @@ struct MovieView: View {
     }
 }
 
-/// Zmenšený obraz s rámečkem, který ukazuje přiblížené místo.
+/// A reduced picture with a frame showing the zoomed area.
 private struct FocusPad: View {
     let image: CGImage?
     let ratio: CGFloat
@@ -274,8 +274,8 @@ private struct FocusPad: View {
         .aspectRatio(ratio, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 7))
         .accessibilityElement()
-        .accessibilityLabel("Místo přiblížení")
-        .accessibilityValue("\(Int(zoom.center.x * 100)) % zleva, \(Int(zoom.center.y * 100)) % shora")
+        .accessibilityLabel("Zoom position")
+        .accessibilityValue("\(Int(zoom.center.x * 100))% from the left, \(Int(zoom.center.y * 100))% from the top")
         .accessibilityAdjustableAction { move(CGPoint(x: min(max(zoom.center.x + ($0 == .increment ? 0.05 : -0.05), 0), 1), y: zoom.center.y)) }
     }
 }
@@ -301,13 +301,13 @@ final class MovieWindow: NSWindow {
 
     private var textEditor: NSTextView? { firstResponder as? NSTextView }
 
-    /// Zkratky platí všude kromě psaní do pole.
+    /// Shortcuts work everywhere except when typing in a field.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, textEditor == nil, attachedSheet == nil, event.modifierFlags.isDisjoint(with: [.command, .control, .option]), !belongsToControl(event), handle(event) { return }
         super.sendEvent(event)
     }
 
-    /// Při ovládání klávesnicí dostane mezerník a šipky nejdřív vybrané tlačítko nebo posuvník; nevyužité se vrátí sem.
+    /// With keyboard control, the selected button or slider gets Space and the arrow keys first; unused ones come back here.
     private func belongsToControl(_ event: NSEvent) -> Bool {
         [49, 123, 124].contains(event.keyCode) && NSApp.isFullKeyboardAccessEnabled && firstResponder !== self
     }

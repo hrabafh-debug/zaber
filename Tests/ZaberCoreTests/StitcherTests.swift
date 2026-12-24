@@ -5,12 +5,12 @@ import Testing
 @testable import ZaberCore
 
 struct StitcherTests {
-    /// Zkušební stránka s textem; v každém řádku je jiný obsah.
+    /// A test page with text; every row has different content.
     private func page(_ width: Int, _ height: Int, repeating: Bool = false) -> CGImage {
         let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         ctx.setFillColor(.white); ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         for row in 0..<height / 40 {
-            let text = repeating ? "Stejný řádek" : "Řádek \(row) – \((row * 7919) % 9973)"
+            let text = repeating ? "Same row" : "Row \(row) – \((row * 7919) % 9973)"
             ctx.textPosition = CGPoint(x: 20, y: CGFloat(height - row * 40 - 28))
             CTLineDraw(Renderer.line(text, size: 20, color: .black), ctx)
         }
@@ -55,7 +55,7 @@ struct StitcherTests {
         #expect(footer == 0 || bar[0] > 150 && bar[2] < 60)
     }
 
-    /// Šum ±1, jaký přidává převod barev při snímání obrazovky.
+    /// ±1 noise, as added by color conversion when capturing the screen.
     private func noise(_ image: CGImage, seed: Int) -> CGImage {
         var data = pixels(image, CGRect(x: 0, y: 0, width: image.width, height: image.height)), state = UInt32(truncatingIfNeeded: seed &* 7919 &+ 1)
         for i in data.indices where i % 4 != 3 {
@@ -65,7 +65,7 @@ struct StitcherTests {
         return data.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!.makeImage()! }
     }
 
-    /// Seznam, kde se položky liší jen barvou a číslem.
+    /// A list whose items differ only in color and number.
     @Test(arguments: [false, true]) func regularList(noisy: Bool) throws {
         let width = 840, height = 2400
         let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
@@ -75,7 +75,7 @@ struct StitcherTests {
             ctx.setFillColor(CGColor(srgbRed: Double(row * 37 % 100) / 200 + 0.4, green: Double(row * 61 % 100) / 200 + 0.4, blue: 0.7, alpha: 1))
             ctx.fill(CGRect(x: 40, y: y, width: CGFloat(120 + row * 106 % 400), height: 44))
             ctx.textPosition = CGPoint(x: 600, y: y + 12)
-            CTLineDraw(Renderer.line("Řádek \(row)", size: 30, color: .black), ctx)
+            CTLineDraw(Renderer.line("Row \(row)", size: 30, color: .black), ctx)
         }
         let page = ctx.makeImage()!
         var stitcher = Stitcher()
@@ -94,7 +94,7 @@ struct StitcherTests {
         var stitcher = Stitcher()
         _ = stitcher.add(view(page, 0, height: 600)); _ = stitcher.add(view(page, 200, height: 600))
         #expect(stitcher.add(view(page, 1500, height: 600)) == .lost && stitcher.isLost)
-        #expect(stitcher.pixelHeight == 800, "nejistá část se nepřidá")
+        #expect(stitcher.pixelHeight == 800, "an uncertain part is not added")
         #expect(stitcher.add(view(page, 500, height: 600)) != .lost && !stitcher.isLost && stitcher.pixelHeight == 1100)
         let result = try #require(stitcher.image())
         #expect(pixels(result, CGRect(x: 0, y: 0, width: 400, height: 1100)) == pixels(page, CGRect(x: 0, y: 0, width: 400, height: 1100)))
@@ -117,6 +117,6 @@ struct StitcherTests {
         _ = stitcher.add(first)
         let start = ContinuousClock.now
         #expect(stitcher.add(second) == .added(333))
-        print("NAPOJENÍ 2400×2000 (ladicí sestavení):", ContinuousClock.now - start)
+        print("JOINING 2400×2000 (debug build):", ContinuousClock.now - start)
     }
 }

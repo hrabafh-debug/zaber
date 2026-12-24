@@ -43,7 +43,7 @@ nonisolated private func solid(_ luma: UInt8) -> CVPixelBuffer {
         func t(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: 600) }
         w.append(picture: solid(0), at: t(0)); try await Task.sleep(for: .milliseconds(100))
         w.repeatPicture(at: t(1.0)); try await Task.sleep(for: .milliseconds(100))
-        // Změna nastala v 0,98 s, doručená je až po tiku v 1,00 s.
+        // The change happened at 0.98 s but is delivered only after the tick at 1.00 s.
         w.append(picture: solid(255), at: t(0.98)); try await Task.sleep(for: .milliseconds(100))
         for s in [1.5, 2.0, 2.5] { w.repeatPicture(at: t(s)); try await Task.sleep(for: .milliseconds(50)) }
         try await w.finish(at: t(3))
@@ -78,7 +78,7 @@ nonisolated private func solid(_ luma: UInt8) -> CVPixelBuffer {
     }
 
     @Test func animationFollowsLaterBlur() async throws {
-        // Otevřený editor videa drží obrázek z okamžiku otevření.
+        // An open video editor holds the image from the moment it was opened.
         let f = Fixture(); defer { f.clean() }
         let image = sampleImage(), item = try #require(await f.app.add(sampleImage(), source: .area, scale: 1))
         let movie = try await f.movie(item)
@@ -86,7 +86,7 @@ nonisolated private func solid(_ luma: UInt8) -> CVPixelBuffer {
         try await f.app.store.save(EditDocument(annotations: [blur]), image: image, for: item.id)
         movie.model.replace(try await f.app.store.movieSource(item))
         let text = try await Analyzer.readText(try #require(movie.model.source.still)).map(\.text).joined(separator: " ")
-        #expect(!text.contains("Ukázková"))
+        #expect(!text.contains("Sample"))
         movie.model.close()
     }
 
@@ -119,8 +119,8 @@ nonisolated private func solid(_ luma: UInt8) -> CVPixelBuffer {
         let delays = (0..<45).map { ((CGImageSourceCopyPropertiesAtIndex(source, $0, nil) as? [CFString: Any])?[kCGImagePropertyGIFDictionary] as? [CFString: Any])?[kCGImagePropertyGIFUnclampedDelayTime] as? Double ?? 0 }
         #expect(abs(delays.reduce(0, +) - 3) < 0.001)
         let last = try #require(CGImageSourceCreateImageAtIndex(source, 44, nil))
-        #expect(try await Analyzer.readText(last).map(\.text).joined(separator: " ").contains("Ukázková"))
-        if let folder = ProcessInfo.processInfo.environment["ZABER_VYSTUP"] { try? FileManager.default.copyItem(at: url, to: URL(filePath: folder).appending(path: "zkouska.gif")) }
+        #expect(try await Analyzer.readText(last).map(\.text).joined(separator: " ").contains("Sample"))
+        if let folder = ProcessInfo.processInfo.environment["ZABER_OUTPUT"] { try? FileManager.default.copyItem(at: url, to: URL(filePath: folder).appending(path: "sample.gif")) }
     }
 
     @Test func spaceKeepsAreaWhenThereAreNoWindows() {

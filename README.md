@@ -1,66 +1,70 @@
-<p align="center"><img src="docs/ikona.png" width="112" alt="Ikona aplikace Záběr"></p>
+<p align="center"><img src="docs/icon.png" width="112" alt="Záběr app icon"></p>
 <h1 align="center">Záběr</h1>
-<p align="center">Snímky a nahrávky obrazovky pro Mac. Nahrávka se sama přiblíží tam, kam kliknete.</p>
-<p align="center"><a href="https://github.com/hrabafh-debug/zaber/releases/latest"><b>Stáhnout zdarma</b></a></p>
+<p align="center">Screenshots and screen recordings for Mac. Recordings zoom in by themselves where you click.</p>
+<p align="center"><a href="https://github.com/hrabafh-debug/zaber/releases/latest"><b>Download for free</b></a></p>
 
-![Nahrávka se sama přibližuje na místo kliknutí](docs/priblizeni.gif)
+![A recording zooms in by itself where you click](docs/zoom.gif)
 
-Celé video: [na šířku](video/Zaber-video.mp4), [na výšku](video/Zaber-video-instagram.mp4)
+Full video: [landscape](video/Zaber-video.mp4), [portrait](video/Zaber-video-instagram.mp4)
 
-## Co umí
+## What it does
 
-**Nahrávání.** Nahraje část obrazovky, okno nebo celou obrazovku i se zvukem Macu. Podle kliknutí navrhne přiblížení, plynule mezi nimi přejíždí a doplní zvuk kliknutí. Všechno jde potom upravit na časové ose. Uloží MP4 nebo GIF.
+**Recording.** Records part of the screen, a window or the entire screen, including the Mac's sound. It suggests zooms based on your clicks, glides smoothly between them and adds a click sound. Everything can then be adjusted on a timeline. Saves MP4 or GIF.
 
-**Snímky.** Vyfotí výřez, okno, obrazovku i dlouhou stránku s posouváním. V editoru jsou šipky, text, čísla kroků, zvýraznění, rozostření, ořez a barevná pozadí. Snímek jde přiblížit gestem, tlačítky nebo ⌘+ a ⌘−.
+**Screenshots.** Captures an area, a window, the screen or a long scrolling page. The editor has arrows, text, step numbers, highlighting, blurring, cropping and colored backgrounds. Zoom the screenshot with a gesture, the buttons or ⌘+ and ⌘−.
 
-**Web.** Zadáte adresu a stránka se vyfotí celá, v šířce počítače, tabletu nebo telefonu.
+**Web.** Enter an address and the whole page is captured, at the width of a computer, tablet or phone.
 
-**Knihovna.** Všechno je na jednom místě a hledá se i podle textu na snímku.
+**Library.** Everything is in one place, and search also covers the text in your screenshots.
 
-**Sdílení v místní síti.** Odkaz platí hodinu, den nebo týden a jde kdykoli zrušit.
+**Sharing on the local network.** A link is valid for an hour, a day or a week and can be cancelled at any time.
 
 | | |
 |---|---|
-| ![Nový záběr](docs/novy-zaber.png) | ![Nahrávání](docs/nahravani.png) |
-| ![Úprava videa](docs/video.png) | ![Úprava snímku](docs/editor.png) |
-| ![Knihovna](docs/knihovna.png) | ![Web](docs/web.png) |
+| ![New capture](docs/new-capture.png) | ![Recording](docs/recording.png) |
+| ![Editing a video](docs/video.png) | ![Editing a screenshot](docs/editor.png) |
+| ![Library](docs/library.png) | ![Web](docs/web.png) |
 
-Obsah na obrázcích i ve videích je smyšlený.
+The content in the pictures and videos is made up.
 
-## Instalace
+## Language
 
-Potřebujete macOS 15 nebo novější a Mac s čipem Apple (M1 a novější).
+The app is in English and Czech and follows the language of your Mac. English was added after version 0.2, so the 0.2 download is still in Czech only. The animation and videos above also show the Czech interface.
 
-1. Stáhněte `Zaber-0.2.dmg` z [poslední verze](https://github.com/hrabafh-debug/zaber/releases/latest), otevřete ho a přetáhněte Záběr do složky Aplikace.
-2. Při prvním spuštění macOS aplikaci zablokuje, protože není ověřená společností Apple. Hlášku zavřete.
-3. Otevřete **Nastavení systému → Soukromí a zabezpečení**, sjeďte dolů a u Záběru zvolte **Přesto otevřít**.
-4. Povolte aplikaci záznam obrazovky a spusťte ji znovu.
+## Installation
 
-Neověřenou aplikaci otevírejte jen tehdy, když jejímu původu věříte. Celý zdrojový kód je tady a aplikaci si z něj můžete sestavit sami.
+You need macOS 15 or later and a Mac with Apple silicon (M1 or later).
 
-## Zkratky
+1. Download `Zaber-0.2.dmg` from the [latest release](https://github.com/hrabafh-debug/zaber/releases/latest), open it and drag Záběr to the Applications folder.
+2. The first time you open it, macOS blocks the app because it isn't verified by Apple. Close the message.
+3. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway** next to Záběr.
+4. Allow screen recording for the app and open it again.
 
-| Zkratka | Akce |
+Only open an unverified app if you trust where it comes from. The complete source code is here and you can build the app from it yourself.
+
+## Shortcuts
+
+| Shortcut | Action |
 |---|---|
-| ⌃⌥1 | Část obrazovky |
-| ⌃⌥2 | Okno |
-| ⌃⌥3 | Celá obrazovka |
-| ⌃⌥4 | Dlouhá stránka |
-| ⌃⌥5 | Spustit a ukončit nahrávání |
+| ⌃⌥1 | Part of the screen |
+| ⌃⌥2 | Window |
+| ⌃⌥3 | Entire screen |
+| ⌃⌥4 | Long page |
+| ⌃⌥5 | Start and stop recording |
 
-V Nastavení jdou změnit.
+You can change them in Settings.
 
-## Soukromí
+## Privacy
 
-Snímky a nahrávky zůstávají ve vašem Macu. Aplikace nemá účty, reklamy ani měření. K síti se připojí jen tehdy, když fotíte web nebo vytvoříte odkaz ke sdílení. Sdílený odkaz funguje jen v místní síti a přenos není šifrovaný, proto ho nepoužívejte na veřejné Wi‑Fi.
+Screenshots and recordings stay on your Mac. The app has no accounts, ads or tracking. It connects to the network only when you capture a website or create a sharing link. A shared link works only on the local network and the transfer isn't encrypted, so don't use it on public Wi‑Fi.
 
-## Co ještě není vyzkoušené
+## Not tested yet
 
-Zatím nejsou vyzkoušené: mikrofon a kamera, více monitorů, otevření sdíleného odkazu z jiného zařízení a popisky od Apple Intelligence. Chybu můžete nahlásit v [Issues](https://github.com/hrabafh-debug/zaber/issues).
+These haven't been tested yet: the microphone and camera, multiple monitors, opening a shared link from another device, and descriptions from Apple Intelligence. You can report a bug in [Issues](https://github.com/hrabafh-debug/zaber/issues).
 
-## Sestavení ze zdrojů
+## Building from source
 
-Potřebujete Xcode se Swiftem 6.2. Aplikace nemá žádné závislosti třetích stran.
+You need Xcode with Swift 6.2. The app has no third-party dependencies.
 
 ```bash
 swift test
@@ -70,8 +74,8 @@ swift test
 scripts/build-app.sh
 ```
 
-Hotová aplikace je v `build/Zaber.app`. Logika a vykreslování jsou v `Sources/ZaberCore`, okna a ovládání v `Sources/Zaber`. Prostorové objekty kreslí `scripts/render-art.swift`.
+The finished app is in `build/Zaber.app`. Logic and rendering are in `Sources/ZaberCore`, windows and controls in `Sources/Zaber`. The English interface text is written directly in the source code, the Czech translation is in `Support/cs.lproj`. The three-dimensional objects are drawn by `scripts/render-art.swift`.
 
-## Licence
+## License
 
-Aplikaci smíte zdarma používat, zdrojový kód je zveřejněný k nahlédnutí. Podrobnosti jsou v souboru [LICENSE](LICENSE).
+You may use the app free of charge; the source code is published for viewing. See [LICENSE](LICENSE) for details.

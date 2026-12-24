@@ -4,23 +4,23 @@ import Network
 import Testing
 @testable import ZaberCore
 
-/// Nepřesměrovává samo, aby bylo vidět přesnou odpověď.
+/// Doesn't follow redirects by itself, so the exact response is visible.
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
 }
 
 @Suite(.serialized) struct ShareTests {
-    private let root = FileManager.default.temporaryDirectory.appending(path: "zaber-sdileni-\(UUID().uuidString)")
+    private let root = FileManager.default.temporaryDirectory.appending(path: "zaber-share-\(UUID().uuidString)")
     private func clean() { try? FileManager.default.removeItem(at: root) }
 
-    private func share(_ store: ShareStore, content: Data = Data((0..<1000).map { UInt8($0 % 251) }), title: String = "Snímek", kind: Share.Kind = .png, lifetime: TimeInterval = 3600, comments: Bool = true) async throws -> Share {
+    private func share(_ store: ShareStore, content: Data = Data((0..<1000).map { UInt8($0 % 251) }), title: String = "Screenshot", kind: Share.Kind = .png, lifetime: TimeInterval = 3600, comments: Bool = true) async throws -> Share {
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try content.write(to: file)
         return try await store.create(itemID: UUID(), title: title, kind: kind, file: file, lifetime: lifetime, allowsComments: comments)
     }
 
     private func running(_ store: ShareStore, _ body: (URL) async throws -> Void) async throws {
-        // Náhodný port může mít jiný program, proto víc pokusů.
+        // Another program may have the random port, hence several attempts.
         for attempt in 1...5 {
             let server = ShareServer(store: store, loopbackOnly: true), port: UInt16
             do { port = try await server.start(port: UInt16.random(in: 50_000...60_000)) } catch {
@@ -42,17 +42,17 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 
     @Test func revokedLinkStopsWorking() async throws {
         defer { clean() }
-        let store = ShareStore(root: root), content = Data("obsah".utf8), share = try await share(store, content: content)
+        let store = ShareStore(root: root), content = Data("content".utf8), share = try await share(store, content: content)
         try await running(store) { base in
             let url = base.appending(path: "s/\(share.token)")
             #expect(try await fetch(url).1.statusCode == 200)
-            #expect(try await fetch(url.appending(path: "obsah")).0 == content)
+            #expect(try await fetch(url.appending(path: "content")).0 == content)
             try await store.revoke(share.token)
             let gone = try await fetch(url), unknown = try await fetch(base.appending(path: "s/\(try ShareStore.makeToken())"))
-            #expect(gone.1.statusCode == 404 && gone.0 == unknown.0, "zrušený a neexistující odkaz nejdou rozlišit")
-            #expect(try await fetch(url.appending(path: "obsah")).1.statusCode == 404)
+            #expect(gone.1.statusCode == 404 && gone.0 == unknown.0, "a cancelled link can't be told apart from a nonexistent one")
+            #expect(try await fetch(url.appending(path: "content")).1.statusCode == 404)
         }
-        #expect(await ShareStore(root: root).active().isEmpty, "zrušení platí i po novém spuštění")
+        #expect(await ShareStore(root: root).active().isEmpty, "cancelling still applies after a relaunch")
     }
 
     @Test func linkExpires() async throws {
@@ -79,14 +79,14 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let store = ShareStore(root: root), share = try await share(store, title: "<script>alert(1)</script>")
         let form = ["Content-Type": "application/x-www-form-urlencoded"]
         try await running(store) { base in
-            let url = base.appending(path: "s/\(share.token)"), post = url.appending(path: "komentar")
+            let url = base.appending(path: "s/\(share.token)"), post = url.appending(path: "comment")
             let attack = "%3Cimg+src%3Dx+onerror%3Dalert(1)%3E%22%27%26%E2%80%AEobr%C3%A1cen%C4%9B"
-            let added = try await fetch(post, method: "POST", headers: form, body: "jmeno=%3Cb%3EEva&text=\(attack)")
-            #expect(added.1.statusCode == 303 && added.1.value(forHTTPHeaderField: "Location") == "/s/\(share.token)#komentare")
+            let added = try await fetch(post, method: "POST", headers: form, body: "name=%3Cb%3EEva&text=\(attack)")
+            #expect(added.1.statusCode == 303 && added.1.value(forHTTPHeaderField: "Location") == "/s/\(share.token)#comments")
             let page = String(decoding: try await fetch(url).0, as: UTF8.self)
             #expect(page.contains("&lt;b&gt;Eva") && page.contains("&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;obráceně"))
             #expect(!page.contains("<script") && !page.contains("<img src=x"))
-            #expect(try await fetch(post, method: "POST", headers: form.merging(["Origin": "http://cizi.example"]) { $1 }, body: "text=a").1.statusCode == 403)
+            #expect(try await fetch(post, method: "POST", headers: form.merging(["Origin": "http://other.example"]) { $1 }, body: "text=a").1.statusCode == 403)
             #expect(try await fetch(post, method: "POST", headers: form.merging(["Origin": "null"]) { $1 }, body: "text=a").1.statusCode == 403)
             let own = "http://127.0.0.1:\(base.port!)"
             #expect(try await fetch(post, method: "POST", headers: form.merging(["Origin": own]) { $1 }, body: "text=vlastn%C3%AD").1.statusCode == 303)
@@ -95,7 +95,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             _ = try await fetch(post, method: "POST", headers: form, body: "text=" + String(repeating: "b", count: 3000))
             for _ in 0..<12 { _ = try await fetch(post, method: "POST", headers: form, body: "text=dal%C5%A1%C3%AD") }
             let comments = await store.active()[0].comments
-            #expect(comments.count == 10 && comments[2].text.count == 1000 && comments[2].author == "Host")
+            #expect(comments.count == 10 && comments[2].text.count == 1000 && comments[2].author == "Guest")
             #expect(try await fetch(post).1.statusCode == 405)
         }
         let closed = try await self.share(store, comments: false)
@@ -107,7 +107,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let content = Data((0..<700_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
         let store = ShareStore(root: root), share = try await share(store, content: content, kind: .mp4)
         try await running(store) { base in
-            let url = base.appending(path: "s/\(share.token)/obsah")
+            let url = base.appending(path: "s/\(share.token)/content")
             #expect(try await fetch(url).0 == content)
             let part = try await fetch(url, headers: ["Range": "bytes=100-299"])
             #expect(part.1.statusCode == 206 && part.0 == content[100..<300] && part.1.value(forHTTPHeaderField: "Content-Range") == "bytes 100-299/700000")
@@ -116,7 +116,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             let page = try await fetch(url.deletingLastPathComponent()).1
             #expect(page.value(forHTTPHeaderField: "Content-Security-Policy")?.contains("default-src 'none'") == true)
             #expect(page.value(forHTTPHeaderField: "Referrer-Policy") == "same-origin" && page.value(forHTTPHeaderField: "Cache-Control") == "no-store")
-            for path in ["", "s", "s/", "s/../../etc/passwd", "s/\(share.token)/share.json", "s/\(share.token)/obsah/", "s/%2e%2e"] {
+            for path in ["", "s", "s/", "s/../../etc/passwd", "s/\(share.token)/share.json", "s/\(share.token)/content/", "s/%2e%2e"] {
                 #expect(try await fetch(URL(string: "\(base)/\(path)")!).1.statusCode == 404, "\(path)")
             }
         }
@@ -134,9 +134,9 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         #expect(Request.parse(Data(repeating: 65, count: 20_000)) == .invalid(431))
         #expect(Request.range("bytes=0-18446744073709551615", size: 10) == 0..<10 && Request.range("bytes=5-4", size: 10) == nil && Request.range("bytes=0-1,3-4", size: 10) == nil)
         #expect(Request.form(Data("a=%ZZ".utf8)) == nil)
-        // Nejdelší komentář, který formulář dovolí, i když každý znak zabere tři bajty.
-        let body = "jmeno=&text=" + String(repeating: "%E6%BC%A2", count: ShareStore.maximumText)
-        if case .complete = parse("POST /s/x/komentar HTTP/1.1\r\nHost: a\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)") {} else { Issue.record("dlouhý komentář neprošel") }
+        // The longest comment the form allows, even if every character takes three bytes.
+        let body = "name=&text=" + String(repeating: "%E6%BC%A2", count: ShareStore.maximumText)
+        if case .complete = parse("POST /s/x/comment HTTP/1.1\r\nHost: a\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)") {} else { Issue.record("the long comment was rejected") }
     }
 
     @Test func onlyLocalAddressesAreServed() {
@@ -145,11 +145,11 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// Uložení na jiný disk: ZABER_DISK=<složka na jiném disku>
+/// Saving to another disk: ZABER_DISK=<folder on another disk>
 @Test(.enabled(if: ProcessInfo.processInfo.environment["ZABER_DISK"] != nil)) func exportsToAnotherDisk() async throws {
-    let url = URL(filePath: ProcessInfo.processInfo.environment["ZABER_DISK"]!).appending(path: "zkouska.gif")
+    let url = URL(filePath: ProcessInfo.processInfo.environment["ZABER_DISK"]!).appending(path: "sample.gif")
     let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-    // Podruhé soubor nahradí.
+    // The second time it replaces the file.
     for _ in 0..<2 {
         try await MovieExport.write(project: MovieProject(duration: 0.4), source: .still(ctx.makeImage()!), format: .gif, maxSide: 200, to: url)
         #expect(FileManager.default.fileExists(atPath: url.path))

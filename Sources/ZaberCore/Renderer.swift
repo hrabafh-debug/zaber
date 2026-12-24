@@ -4,10 +4,10 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Jediné místo, kde se kreslí výsledek. Používá ho plátno editoru i export.
+/// The only place where the result is drawn. Used by the editor canvas and the export.
 public enum Renderer {
-    /// Nakreslí dokument do kontextu s počátkem vlevo nahoře, 1 jednotka = 1 pixel výsledku.
-    /// - Parameter hidden: anotace, která se právě upravuje jinde (textové pole).
+    /// Draws the document into a context with the origin at the top left, 1 unit = 1 pixel of the result.
+    /// - Parameter hidden: an annotation currently being edited elsewhere (a text field).
     public static func draw(
         image: CGImage, document: EditDocument, in ctx: CGContext, hidden: UUID? = nil
     ) {
@@ -27,7 +27,7 @@ public enum Renderer {
 
         ctx.saveGState()
         if hasFrame, style.shadow > 0 {
-            // Stín se počítá v souřadnicích zařízení, proto se násobí měřítkem kontextu.
+            // The shadow is computed in device coordinates, so it is multiplied by the context scale.
             let deviceScale = abs(ctx.userSpaceToDeviceSpaceTransform.a)
             let reach = max(frame.width, frame.height) * 0.03 * deviceScale
             ctx.setShadow(
@@ -42,7 +42,7 @@ public enum Renderer {
         ctx.clip(to: layout.crop)
         drawImage(image, in: CGRect(origin: .zero, size: imageSize), ctx: ctx)
 
-        // Rozostření patří vždy pod ostatní značky, aby nepřekrylo šipky a text.
+        // Blurs always go under other markup so they don't cover arrows and text.
         for item in document.annotations where item.kind == .blur && item.id != hidden {
             drawPixelated(item, image: image, in: ctx)
         }
@@ -53,7 +53,7 @@ public enum Renderer {
         ctx.restoreGState()
     }
 
-    /// Vykreslí výsledek v plném rozlišení.
+    /// Renders the result at full resolution.
     public static func render(image: CGImage, document: EditDocument, maxSide: CGFloat? = nil) -> CGImage? {
         let canvas = Layout(
             imageSize: CGSize(width: image.width, height: image.height), document: document
@@ -61,7 +61,7 @@ public enum Renderer {
         let scale = maxSide.map { min(1, $0 / max(canvas.width, canvas.height)) } ?? 1
         let width = max(1, Int((canvas.width * scale).rounded()))
         let height = max(1, Int((canvas.height * scale).rounded()))
-        // Rozšířené prostory 8bitový kontext nepodporuje, pak poslouží P3 nebo sRGB.
+        // An 8-bit context doesn't support extended color spaces, P3 or sRGB is used instead.
         let spaces = [image.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil },
                       image.colorSpace?.isWideGamutRGB == true ? CGColorSpace(name: CGColorSpace.displayP3) : nil,
                       CGColorSpace(name: CGColorSpace.sRGB)].compactMap(\.self)
@@ -78,7 +78,7 @@ public enum Renderer {
 
     public enum Format: Sendable { case png, jpeg }
 
-    /// - Parameter pointScale: kolik pixelů připadá na bod; ukládá se jako DPI.
+    /// - Parameter pointScale: how many pixels there are per point; stored as DPI.
     public static func encode(_ image: CGImage, as format: Format, pointScale: Double = 1) -> Data? {
         let data = NSMutableData()
         let type: UTType = format == .png ? .png : .jpeg
@@ -104,7 +104,7 @@ public enum Renderer {
         )
         let font = CTFontCreateWithFontDescriptor(descriptor, size, nil)
         let attributes = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: color] as CFDictionary
-        // CFAttributedStringCreate vrací nil jen při nedostatku paměti.
+        // CFAttributedStringCreate returns nil only when out of memory.
         return CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, text as CFString, attributes)!)
     }
 
@@ -122,7 +122,7 @@ public enum Renderer {
         )
     }
 
-    // MARK: - Kreslení částí
+    // MARK: - Drawing the parts
 
     static func drawBackground(_ background: Background, size: CGSize, in ctx: CGContext) {
         let rect = CGRect(origin: .zero, size: size)
@@ -147,7 +147,7 @@ public enum Renderer {
         }
     }
 
-    /// CGContext kreslí obrázky vzhůru nohama, když má počátek nahoře.
+    /// CGContext draws images upside down when its origin is at the top.
     private static func drawImage(_ image: CGImage, in rect: CGRect, ctx: CGContext) {
         ctx.saveGState()
         ctx.translateBy(x: rect.minX, y: rect.maxY)
@@ -156,8 +156,8 @@ public enum Renderer {
         ctx.restoreGState()
     }
 
-    /// Nahradí oblast hrubou mozaikou. Mozaika vzniká jen z několika málo průměrů,
-    /// takže původní text z výsledku nejde obnovit.
+    /// Replaces an area with a coarse mosaic. The mosaic is made of only a few averages,
+    /// so the original text can't be recovered from the result.
     private static func drawPixelated(_ item: Annotation, image: CGImage, in ctx: CGContext) {
         let full = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let rect = item.rect.integral.intersection(full)
@@ -175,14 +175,14 @@ public enum Renderer {
         small.draw(part, in: CGRect(x: 0, y: 0, width: columns, height: rows))
         guard let mosaic = small.makeImage() else { return fillOpaque(rect, in: ctx) }
         ctx.saveGState()
-        // Bez vyhlazených hran, aby na okraji neprosvítal originál.
+        // No smoothed edges, so the original doesn't show through at the border.
         ctx.setShouldAntialias(false)
         ctx.interpolationQuality = .none
         drawImage(mosaic, in: rect, ctx: ctx)
         ctx.restoreGState()
     }
 
-    /// Když mozaika nejde vytvořit, obsah se radši zakryje, než aby zůstal čitelný.
+    /// If the mosaic can't be created, the content is covered rather than left readable.
     private static func fillOpaque(_ rect: CGRect, in ctx: CGContext) {
         ctx.setFillColor(CGColor(gray: 0.5, alpha: 1))
         ctx.fill(rect)
@@ -259,7 +259,7 @@ public enum Renderer {
         ctx.drawPath(using: .fillStroke)
     }
 
-    /// JPEG nemá průhlednost; bez podkladu by průhledná místa zčernala.
+    /// JPEG has no transparency; without a backing, transparent areas would turn black.
     private static func flattened(_ image: CGImage) -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB), let ctx = CGContext(
             data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,

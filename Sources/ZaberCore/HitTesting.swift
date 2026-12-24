@@ -1,7 +1,7 @@
 import CoreGraphics
 
 extension Annotation {
-    /// Ohraničení viditelné podoby v pixelech originálu.
+    /// Bounds of the visible form in pixels of the original.
     public var bounds: CGRect {
         switch kind {
         case .text:
@@ -50,7 +50,7 @@ extension Annotation {
 }
 
 extension EditDocument {
-    /// Nejvrchnější anotace pod bodem v pixelech originálu.
+    /// The topmost annotation under a point in pixels of the original.
     public func annotation(at point: CGPoint, tolerance: CGFloat) -> Annotation? {
         annotations.last { $0.contains(point, tolerance: tolerance) }
     }

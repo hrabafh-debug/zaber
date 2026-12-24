@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import ZaberCore
 
-/// Svislé černobílé pruhy; levá horní čtvrtina červená kvůli kontrole orientace.
+/// Vertical black and white stripes; the top left quarter is red to check orientation.
 func makeImage(_ width: Int, _ height: Int, stripes: Bool = false) -> CGImage {
     let ctx = CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -21,7 +21,7 @@ func makeImage(_ width: Int, _ height: Int, stripes: Bool = false) -> CGImage {
     return ctx.makeImage()!
 }
 
-/// Barva pixelu, počátek vlevo nahoře.
+/// Color of a pixel, origin at the top left.
 func pixel(_ image: CGImage, _ x: Int, _ y: Int) -> [Int] {
     var data = [UInt8](repeating: 0, count: 4)
     let ctx = CGContext(
@@ -81,7 +81,7 @@ let red = RGBA(1, 0, 0)
     @Test func blurDestroysOriginalPattern() throws {
         let item = Annotation(kind: .blur, start: .zero, end: CGPoint(x: 80, y: 40), color: red, width: 6)
         let result = try #require(Renderer.render(image: makeImage(160, 40, stripes: true), document: EditDocument(annotations: [item])))
-        // Uvnitř jedné buňky (24 px) musí být jediná barva, vedle zůstávají pruhy.
+        // Inside one cell (24 px) there must be a single color, next to it the stripes remain.
         #expect(Set((2..<20).map { pixel(result, $0, 10) }).count == 1)
         #expect(Set((100..<118).map { pixel(result, $0, 10) }).count > 1)
     }
@@ -139,7 +139,7 @@ let red = RGBA(1, 0, 0)
     @Test func roundTripKeepsOriginal() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = LibraryStore(root: root)
-        let older = item("Starší", 1), newer = item("Novější", 2)
+        let older = item("Older", 1), newer = item("Newer", 2)
         try await store.add(makeImage(40, 20), item: older)
         try await store.add(makeImage(40, 20), item: newer)
         #expect(try await store.list().items == [newer, older])
@@ -156,7 +156,7 @@ let red = RGBA(1, 0, 0)
     @Test func damagedItemIsReportedNotFatal() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = LibraryStore(root: root)
-        let good = item("Dobrý")
+        let good = item("Good")
         try await store.add(makeImage(4, 4), item: good)
         let bad = store.folder(UUID())
         try FileManager.default.createDirectory(at: bad, withIntermediateDirectories: true)
@@ -171,11 +171,12 @@ let red = RGBA(1, 0, 0)
         let store = LibraryStore(root: root)
         let good = item("A")
         try await store.add(makeImage(4, 4), item: good)
-        try Data("nic".utf8).write(to: store.folder(good.id).appending(path: "edit.json"))
+        try Data("nothing".utf8).write(to: store.folder(good.id).appending(path: "edit.json"))
         await #expect(throws: (any Error).self) { try await store.document(good.id) }
     }
 
     @Test func plural() {
-        #expect([0, 1, 2, 5, 22].map(Czech.snapshots) == ["0\u{A0}snímků", "1\u{A0}snímek", "2\u{A0}snímky", "5\u{A0}snímků", "22\u{A0}snímků"])
+        #expect([0, 1, 2].map { Wording.snapshots($0, czech: false) } == ["0\u{A0}screenshots", "1\u{A0}screenshot", "2\u{A0}screenshots"])
+        #expect([0, 1, 2, 5, 22].map { Wording.snapshots($0, czech: true) } == ["0\u{A0}snímků", "1\u{A0}snímek", "2\u{A0}snímky", "5\u{A0}snímků", "22\u{A0}snímků"])
     }
 }

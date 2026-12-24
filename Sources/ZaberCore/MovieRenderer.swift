@@ -4,13 +4,13 @@ import CoreImage.CIFilterBuiltins
 import CoreText
 import Metal
 
-/// Skládá jeden snímek videa. Používá ho náhled i export, výsledek je proto stejný.
+/// Composes one frame of the video. Used by both the preview and the export, so the result is the same.
 public final class MovieRenderer: Sendable {
     public let project: MovieProject
     public let size: CGSize
     private let cursor: CursorTrack
     private let still: CIImage?
-    /// Rám záznamu ve výsledku, počátek vlevo dole.
+    /// Frame of the recording in the result, origin at the bottom left.
     private let frame: CGRect
     private let background: CIImage
     private let shadow: CIImage?
@@ -20,7 +20,7 @@ public final class MovieRenderer: Sendable {
     private let titles: [UUID: [CIImage]]
     private let unit: CGFloat
 
-    /// Mísí se v sRGB jako při kreslení obrázků, aby stíny a průhlednost vyšly stejně.
+    /// Blended in sRGB like when drawing images, so shadows and transparency come out the same.
     public static let context = CIContext(mtlDevice: MTLCreateSystemDefaultDevice()!, options: [
         .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, .cacheIntermediates: false, .name: "Zaber",
     ])
@@ -29,7 +29,7 @@ public final class MovieRenderer: Sendable {
         self.project = project; self.cursor = cursor
         let layout = Layout(imageSize: sourceSize, document: EditDocument(style: project.style))
         let scale = min(1, maxSide / max(layout.canvas.width, layout.canvas.height))
-        // Kodeky chtějí sudé rozměry.
+        // Codecs want even dimensions.
         let size = CGSize(width: max(2, (layout.canvas.width * scale / 2).rounded() * 2), height: max(2, (layout.canvas.height * scale / 2).rounded() * 2))
         self.size = size
         let sx = size.width / layout.canvas.width, sy = size.height / layout.canvas.height
@@ -51,7 +51,7 @@ public final class MovieRenderer: Sendable {
         if hasFrame, project.style.shadow > 0 {
             let reach = max(frame.width, frame.height) * 0.03, outer = CGRect(origin: .zero, size: size)
             shadow = Self.draw(size) { ctx in
-                // Kreslí se jen stín, vlastní tvar leží mimo plátno.
+                // Only the shadow is drawn, the shape itself lies outside the canvas.
                 ctx.setShadow(offset: CGSize(width: outer.width * 2, height: -reach * 0.4), blur: reach, color: CGColor(gray: 0, alpha: 0.7 * project.style.shadow))
                 ctx.setFillColor(.black)
                 ctx.addPath(CGPath(roundedRect: frame.offsetBy(dx: -outer.width * 2, dy: 0), cornerWidth: radius, cornerHeight: radius, transform: nil)); ctx.fillPath()
@@ -60,14 +60,14 @@ public final class MovieRenderer: Sendable {
         self.still = still.map { CIImage(cgImage: $0) }
         pointer = Self.pointer(height: 34 * unit * project.cursorSize)
         ring = Self.draw(CGSize(width: 128, height: 128)) { ctx in
-            // Tmavý obrys, aby byl kruh vidět i na bílé stránce.
+            // A dark outline so the circle is visible on a white page too.
             ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.55)); ctx.setLineWidth(11); ctx.strokeEllipse(in: CGRect(x: 6, y: 6, width: 116, height: 116))
             ctx.setFillColor(CGColor(gray: 1, alpha: 0.35)); ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.95)); ctx.setLineWidth(5)
             ctx.addEllipse(in: CGRect(x: 6, y: 6, width: 116, height: 116)); ctx.drawPath(using: .fillStroke)
         }
         let fontSize = 54 * unit
         titles = Dictionary(uniqueKeysWithValues: project.titles.map { title in
-            // Pro psaní po písmenech se připraví všechny mezikroky.
+            // For typing letter by letter, all intermediate steps are prepared.
             let steps = title.animation == .typing ? title.text.indices.map { String(title.text[...$0]) } : [title.text]
             return (title.id, steps.map { Self.label($0, full: title.text, size: fontSize, maxWidth: size.width * 0.86) })
         })
@@ -80,7 +80,7 @@ public final class MovieRenderer: Sendable {
         return ctx.makeImage().map { CIImage(cgImage: $0) } ?? CIImage.empty()
     }
 
-    /// Vlastní šipka, hrot je vlevo nahoře.
+    /// A custom arrow, its tip is at the top left.
     private static func pointer(height: CGFloat) -> CIImage {
         let margin = height * 0.2, size = CGSize(width: height * 0.72 + 2 * margin, height: height + 2 * margin)
         return draw(size) { ctx in
@@ -95,7 +95,7 @@ public final class MovieRenderer: Sendable {
         }
     }
 
-    /// Bílý text na tmavé podložce; šířka podložky odpovídá celému textu, aby se při psaní nehýbala.
+    /// White text on a dark backing; the backing width matches the full text so it doesn't move while typing.
     private static func label(_ text: String, full: String, size: CGFloat, maxWidth: CGFloat) -> CIImage {
         func width(_ size: CGFloat) -> CGFloat {
             full.components(separatedBy: "\n").map { CGFloat(CTLineGetTypographicBounds(Renderer.line($0, size: size, color: .white), nil, nil, nil)) }.max() ?? 0
@@ -116,11 +116,11 @@ public final class MovieRenderer: Sendable {
         }
     }
 
-    // MARK: Jeden snímek
+    // MARK: One frame
 
     /// - Parameters:
-    ///   - time: čas ve výsledném videu
-    ///   - screen: obraz záznamu; u animovaného snímku se nepoužije
+    ///   - time: time in the resulting video
+    ///   - screen: picture of the recording; not used for an animated screenshot
     public func image(at time: Double, screen: CIImage?, camera: CIImage? = nil) -> CIImage {
         let source = project.sourceTime(time), canvas = CGRect(origin: .zero, size: size)
         var layer = CIImage.empty()
@@ -179,7 +179,7 @@ public final class MovieRenderer: Sendable {
         let pose = self.project.pose(at: time)
         guard pose.yaw != 0 || pose.pitch != 0 || pose.scale != 1, !image.extent.isInfinite, !image.extent.isEmpty else { return image }
         let yaw = pose.yaw * .pi / 180, pitch = pose.pitch * .pi / 180, distance = 2.4 * max(size.width, size.height)
-        // Přiblížený obraz přesahuje plátno; daleké okraje by se dostaly za kameru.
+        // A zoomed picture extends past the canvas; distant edges would end up behind the camera.
         let area = image.extent.intersection(CGRect(origin: .zero, size: size).insetBy(dx: -size.width, dy: -size.height))
         func corner(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             let px = (x - size.width / 2) * pose.scale, py = (y - size.height / 2) * pose.scale
@@ -201,7 +201,7 @@ public final class MovieRenderer: Sendable {
         let left = project.camera.corner == .topLeft || project.camera.corner == .bottomLeft
         let bottom = project.camera.corner == .bottomLeft || project.camera.corner == .bottomRight
         let origin = CGPoint(x: left ? margin : size.width - margin - diameter, y: bottom ? margin : size.height - margin - diameter)
-        // Zrcadlově, jak je člověk zvyklý sám sebe vidět.
+        // Mirrored, the way people are used to seeing themselves.
         let square = camera.cropped(to: CGRect(x: source.midX - side / 2, y: source.midY - side / 2, width: side, height: side))
             .transformed(by: CGAffineTransform(translationX: -source.midX, y: -source.midY)
                 .concatenating(CGAffineTransform(scaleX: -diameter / side, y: diameter / side))

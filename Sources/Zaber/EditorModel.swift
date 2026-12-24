@@ -9,15 +9,15 @@ enum Tool: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .select: "Výběr"
-        case .arrow: "Šipka"
-        case .rectangle: "Obdélník"
-        case .ellipse: "Elipsa"
+        case .select: L("Select")
+        case .arrow: L("Arrow")
+        case .rectangle: L("Rectangle")
+        case .ellipse: L("Ellipse")
         case .text: "Text"
-        case .highlight: "Zvýraznění"
-        case .blur: "Rozostření"
-        case .step: "Číslo kroku"
-        case .crop: "Ořez"
+        case .highlight: L("Highlight")
+        case .blur: L("Blur")
+        case .step: L("Step Number")
+        case .crop: L("Crop")
         }
     }
 
@@ -60,12 +60,12 @@ final class EditorModel {
     var tool: Tool = .select { didSet { if tool != oldValue { if tool != .select { selection = nil }; onChange() } } }
     var selection: UUID? { didSet { if selection != oldValue { onChange() } } }
     private var inkColor = Palette.inks[0].value
-    /// Zvýrazňovač má vlastní barvu, žlutá nechá text čitelný.
+    /// The highlighter has its own color, yellow keeps the text readable.
     private var highlightColor = Palette.inks[1].value
     var color: RGBA { tool == .highlight ? highlightColor : inkColor }
     private(set) var thickness = 1
     private(set) var justCopied = false
-    /// Přiblížení plátna pro popisek, 1 = skutečná velikost. Nastavuje ho plátno.
+    /// Canvas zoom for the label, 1 = actual size. Set by the canvas.
     var magnification: CGFloat = 1
 
     @ObservationIgnored var onChange: () -> Void = {}
@@ -93,23 +93,23 @@ final class EditorModel {
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
-    /// Tloušťky odvozené z velikosti snímku, aby značky seděly na výřez i celou obrazovku.
+    /// Thicknesses derived from the screenshot size, so markup suits both a crop and a full screen.
     var widths: [CGFloat] {
         let base = min(28, max(3, max(imageSize.width, imageSize.height) / 200))
         return [base * 0.6, base, base * 1.8].map { ($0 * 2).rounded() / 2 }
     }
     var width: CGFloat { widths[thickness] }
 
-    // MARK: Změny a historie
+    // MARK: Changes and history
 
-    /// Jedna vratná změna. Rychlé změny se stejným klíčem (posuvník) splynou do jednoho kroku.
+    /// One undoable change. Quick changes with the same key (a slider) merge into one step.
     func change(coalescing key: String? = nil, _ body: (inout EditDocument) -> Void) {
         var next = document
         body(&next)
         guard next != document else { return }
         let now = Date()
         if let key, let last = lastCoalescing, last.key == key, now.timeIntervalSince(last.time) < 1 {
-            // Pokračování téhož kroku, předchozí stav už je v historii.
+            // Continuing the same step, the previous state is already in the history.
         } else {
             undoStack.append(document)
         }
@@ -118,7 +118,7 @@ final class EditorModel {
         apply(next)
     }
 
-    /// Tažení myší: průběžné změny se do historie zapíšou až při puštění.
+    /// Mouse dragging: intermediate changes are written to the history only on release.
     func beginDrag() { dragStart = document }
 
     func drag(_ body: (inout EditDocument) -> Void) {
@@ -167,7 +167,7 @@ final class EditorModel {
         scheduleSave()
     }
 
-    // MARK: Úpravy
+    // MARK: Edits
 
     func setColor(_ color: RGBA) {
         if tool == .highlight || selected?.kind == .highlight { highlightColor = color } else { inkColor = color }
@@ -194,7 +194,7 @@ final class EditorModel {
         self.selection = nil
     }
 
-    // MARK: Ukládání a export
+    // MARK: Saving and export
 
     private func scheduleSave() {
         saveTask?.cancel()
@@ -204,17 +204,17 @@ final class EditorModel {
         }
     }
 
-    /// Snímek dostal v knihovně nový název.
+    /// The screenshot got a new name in the library.
     func renamed(_ item: ShotItem) { self.item = item }
 
-    /// Uloží rozpracované změny hned, například před zavřením. Vrátí se až po dokončení zápisu.
+    /// Saves pending changes right away, for example before closing. Returns only after the write is done.
     func flush() async {
         saveTask?.cancel()
         await save()
     }
 
     private func save() async {
-        // Běžící zápis musí doběhnout, jinak by ukončení aplikace mohlo přijít uprostřed něj.
+        // A write in progress has to finish, otherwise the app could quit in the middle of it.
         while let writing { await writing.value }
         let current = document
         guard !isDiscarded, current != savedDocument else { return }
@@ -226,16 +226,16 @@ final class EditorModel {
                 try await store.save(current, image: image, for: item.id)
                 onSaved()
             } catch {
-                // Další změna nebo zavření okna uložení zopakuje.
+                // The next change or closing the window will save again.
                 savedDocument = previous
-                reportError("Úpravy se nepodařilo uložit", error)
+                reportError(L("The edits couldn't be saved"), error)
             }
         }
         writing = task
         await task.value
     }
 
-    /// Snímek míří do Koše, už se nic neukládá.
+    /// The screenshot is on its way to the Trash, nothing gets saved anymore.
     func discard() {
         saveTask?.cancel()
         isDiscarded = true
@@ -248,7 +248,7 @@ final class EditorModel {
             try? await Task.sleep(for: .seconds(1.5))
             justCopied = false
         } catch {
-            reportError("Obrázek se nepodařilo zkopírovat", error)
+            reportError(L("The image couldn't be copied"), error)
         }
     }
 }

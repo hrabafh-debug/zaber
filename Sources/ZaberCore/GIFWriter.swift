@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Skládá animovaný GIF po snímcích rovnou na disk. ImageIO by je všechny držel v paměti až do konce.
+/// Assembles an animated GIF frame by frame straight to disk. ImageIO would keep all frames in memory until the end.
 struct GIFWriter {
     private let file: FileHandle
 
@@ -11,12 +11,12 @@ struct GIFWriter {
         guard let width = UInt16(exactly: width), let height = UInt16(exactly: height),
               FileManager.default.createFile(atPath: url.path, contents: nil) else { throw LibraryError.cannotEncode }
         file = try FileHandle(forWritingTo: url)
-        // Bez společné palety, každý snímek má vlastní. Za hlavičkou je nekonečné opakování.
+        // No shared palette, each frame has its own. Infinite looping follows the header.
         try file.write(contentsOf: Data("GIF89a".utf8) + Self.bytes(width) + Self.bytes(height) + [0x70, 0, 0]
             + [0x21, 0xFF, 0x0B] + Data("NETSCAPE2.0".utf8) + [3, 1, 0, 0, 0])
     }
 
-    /// - Parameter delay: v setinách sekundy.
+    /// - Parameter delay: in hundredths of a second.
     func add(_ image: CGImage, delay: UInt16) throws {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 1, nil) else { throw LibraryError.cannotEncode }
@@ -32,10 +32,10 @@ struct GIFWriter {
 
     private static func bytes(_ value: UInt16) -> [UInt8] { [UInt8(value & 0xFF), UInt8(value >> 8)] }
 
-    /// Vyjme obraz z jednosnímkového GIF a jeho paletu k němu přidá jako místní.
+    /// Extracts the image from a single-frame GIF and attaches its palette as a local one.
     private static func frame(in gif: [UInt8], delay: UInt16) -> Data? {
         func tableSize(_ packed: UInt8) -> Int { packed & 0x80 == 0 ? 0 : 3 << (Int(packed & 7) + 1) }
-        /// Konec řady bloků, které začínají svou délkou a končí nulou.
+        /// The end of a run of blocks that start with their length and end with zero.
         func blocksEnd(_ start: Int) -> Int? {
             var index = start
             while index < gif.count {

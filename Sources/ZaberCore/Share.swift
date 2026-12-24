@@ -12,7 +12,7 @@ public struct ShareComment: Codable, Hashable, Identifiable, Sendable {
 public struct Share: Codable, Hashable, Identifiable, Sendable {
     public enum Kind: String, Codable, Sendable { case png, mp4 }
 
-    /// Náhodná část odkazu, 192 bitů.
+    /// The random part of the link, 192 bits.
     public let token: String
     public let itemID: UUID
     public let title: String
@@ -26,7 +26,7 @@ public struct Share: Codable, Hashable, Identifiable, Sendable {
     public func isActive(at date: Date = Date()) -> Bool { date < expiresAt }
 }
 
-/// Sdílené soubory na disku. Každé sdílení má vlastní složku s kopií obsahu; originál ani knihovna se neposílají.
+/// Shared files on disk. Each share has its own folder with a copy of the content; neither the original nor the library is ever sent.
 public actor ShareStore {
     public nonisolated let root: URL
     private var shares: [String: Share] = [:]
@@ -54,7 +54,7 @@ public actor ShareStore {
         }
     }
 
-    /// Platná sdílení od nejnovějšího.
+    /// Valid shares, newest first.
     public func active(at date: Date = Date()) -> [Share] {
         load()
         return shares.values.filter { $0.isActive(at: date) }.sorted { $0.createdAt > $1.createdAt }
@@ -66,7 +66,7 @@ public actor ShareStore {
         return Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
     }
 
-    /// Přesune připravený soubor do sdílení.
+    /// Moves the prepared file into the share.
     public func create(itemID: UUID, title: String, kind: Share.Kind, file: URL, lifetime: TimeInterval, allowsComments: Bool, now: Date = Date()) throws -> Share {
         load()
         let share = Share(token: try Self.makeToken(), itemID: itemID, title: String(title.prefix(200)), kind: kind, createdAt: now, expiresAt: now + lifetime, allowsComments: allowsComments)
@@ -82,25 +82,26 @@ public actor ShareStore {
         return share
     }
 
+    /// File names on disk stay as they were, so that links created by earlier versions keep working.
     private func content(_ share: Share) -> URL { folder(share.token).appending(path: "obsah.\(share.kind.rawValue)") }
 
-    /// Jediná cesta k obsahu pro server. Neznámý, odvolaný i prošlý odkaz dopadnou stejně.
+    /// The only way for the server to get to the content. An unknown, revoked and expired link all end the same.
     func lookup(_ token: String, now: Date = Date()) -> (share: Share, file: URL)? {
         load()
         guard let share = shares[token], share.isActive(at: now) else { return nil }
         return (share, content(share))
     }
 
-    /// Odkaz přestane platit hned, soubor jde do Koše.
+    /// The link stops working right away, the file goes to the Trash.
     public func revoke(_ token: String) throws {
         load()
         guard shares.removeValue(forKey: token) != nil else { return }
-        // Bez popisu se sdílení neobnoví, ani kdyby přesun do Koše selhal.
+        // Without its description the share won't be restored, even if moving it to the Trash failed.
         try FileManager.default.moveItem(at: metadata(token), to: folder(token).appending(path: "zruseno.json"))
         try FileManager.default.trashItem(at: folder(token), resultingItemURL: nil)
     }
 
-    /// Uklidí prošlá sdílení.
+    /// Cleans up expired shares.
     public func removeExpired(now: Date = Date()) {
         load()
         for share in shares.values where !share.isActive(at: now) { try? revoke(share.token) }
@@ -114,14 +115,14 @@ public actor ShareStore {
         guard !text.isEmpty else { return .invalid }
         let recent = recentComments[token, default: []].filter { now.timeIntervalSince($0) < 60 }
         guard share.comments.count < Self.maximumComments, recent.count < Self.commentsPerMinute else { return .tooMany }
-        share.comments.append(ShareComment(id: UUID(), author: author.isEmpty ? "Host" : author, text: text, createdAt: now))
+        share.comments.append(ShareComment(id: UUID(), author: author.isEmpty ? L("Guest") : author, text: text, createdAt: now))
         try Self.encoder.encode(share).write(to: metadata(token), options: .atomic)
         shares[token] = share
         recentComments[token] = recent + [now]
         return .added
     }
 
-    /// Bez řídicích a směrových znaků, které by mohly text vydávat za něco jiného.
+    /// Without control and directional characters that could disguise text as something else.
     static func clean(_ text: String, limit: Int, multiline: Bool) -> String {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         let scalars = normalized.unicodeScalars.filter { scalar in

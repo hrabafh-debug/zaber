@@ -1,8 +1,8 @@
 import Foundation
 import Network
 
-/// Malý webový server pro sdílené položky. Umí jen stránku, její obsah a přidání komentáře.
-/// Obsluhuje jen zařízení v místní síti a běží jen tehdy, když je co sdílet.
+/// A small web server for shared items. It can only serve the page, its content and adding a comment.
+/// Serves only devices on the local network and runs only when there is something to share.
 public final class ShareServer: @unchecked Sendable {
     public static let preferredPort: UInt16 = 47_331
     static let maximumConnections = 32, maximumHead = 16 * 1024, maximumBody = 16 * 1024
@@ -10,10 +10,10 @@ public final class ShareServer: @unchecked Sendable {
     private let store: ShareStore
     private let loopbackOnly: Bool
     private let onComment: @Sendable () -> Void
-    /// Server po úspěšném spuštění přestal poslouchat.
+    /// The server stopped listening after a successful start.
     private let onFailure: @Sendable () -> Void
-    // Stav patří jen této frontě.
-    private let queue = DispatchQueue(label: "cz.local.zaber.sdileni")
+    // The state belongs to this queue only.
+    private let queue = DispatchQueue(label: "cz.local.zaber.sharing")
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
 
@@ -21,14 +21,14 @@ public final class ShareServer: @unchecked Sendable {
         self.store = store; self.loopbackOnly = loopbackOnly; self.onComment = onComment; self.onFailure = onFailure
     }
 
-    /// - Returns: port, na kterém server poslouchá.
+    /// - Returns: the port the server is listening on.
     public func start(port: UInt16 = preferredPort) async throws -> UInt16 {
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
         if loopbackOnly { parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!) }
         let listener = loopbackOnly ? try NWListener(using: parameters) : try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port)!)
         return try await withCheckedThrowingContinuation { done in
-            // Stav se po spuštění může měnit dál, odpovídá se jen jednou.
+            // The state may keep changing after launch, but there is only one reply.
             nonisolated(unsafe) var waiting: CheckedContinuation<UInt16, any Error>? = done
             listener.stateUpdateHandler = { [onFailure] state in
                 switch state {
@@ -54,7 +54,7 @@ public final class ShareServer: @unchecked Sendable {
         }
     }
 
-    // MARK: Spojení
+    // MARK: Connections
 
     private func accept(_ connection: NWConnection) {
         guard connections.count < Self.maximumConnections, case .hostPort(let host, _) = connection.endpoint, Self.isLocal(host) else { return connection.cancel() }
@@ -67,11 +67,11 @@ public final class ShareServer: @unchecked Sendable {
             }
         }
         connection.start(queue: queue)
-        // Pomalý klient nesmí držet spojení.
+        // A slow client must not hold on to a connection.
         receive(connection, Data(), Watchdog(connection, queue, seconds: 10))
     }
 
-    /// Jen soukromé adresy; kdyby byl Mac dostupný z internetu, cizí spojení se odmítne.
+    /// Private addresses only; if the Mac were reachable from the internet, foreign connections are refused.
     static func isLocal(_ host: NWEndpoint.Host) -> Bool {
         func isPrivate(_ b: [UInt8]) -> Bool {
             b[0] == 10 || b[0] == 127 || (b[0] == 172 && (16...31).contains(b[1])) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254)
@@ -104,7 +104,7 @@ public final class ShareServer: @unchecked Sendable {
         }
     }
 
-    // MARK: Odpovědi
+    // MARK: Responses
 
     struct Response {
         var status = 200
@@ -115,13 +115,13 @@ public final class ShareServer: @unchecked Sendable {
     }
 
     private static let notFound = Response(status: 404, headers: [("Content-Type", "text/html; charset=utf-8")],
-                                           body: Data(SharePage.message("Odkaz neplatí", "Sdílení skončilo, bylo zrušeno, nebo je adresa neúplná.").utf8))
+                                           body: Data(SharePage.message(L("This link isn't valid"), L("Sharing has ended or was cancelled, or the address is incomplete.")).utf8))
 
     private func respond(_ request: Request, _ connection: NWConnection) async {
         var response = await route(request)
         if response.status >= 400, response.status != 416, response.body.isEmpty {
             response.headers.append(("Content-Type", "text/html; charset=utf-8"))
-            response.body = Data(SharePage.message("Tohle se nepovedlo", "Vraťte se na stránku a zkuste to znovu.").utf8)
+            response.body = Data(SharePage.message(L("That didn't work"), L("Go back to the page and try again.")).utf8)
         }
         if request.method == "HEAD" { response.omitsBody = true }
         send(response, connection)
@@ -133,27 +133,27 @@ public final class ShareServer: @unchecked Sendable {
         let action = parts.count == 3 ? parts[2] : nil
         switch (request.method, action) {
         case ("GET", nil), ("HEAD", nil):
-            return page(share, message: request.query == "stav=plno" ? "Komentář se neuložil, přichází jich moc. Zkuste to za minutu." : nil)
-        case ("GET", "obsah"), ("HEAD", "obsah"):
+            return page(share, message: request.query == "status=full" ? L("The comment wasn't saved because too many are coming in. Try again in a minute.") : nil)
+        case ("GET", "content"), ("HEAD", "content"):
             guard let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.uint64Value, size > 0 else { return Self.notFound }
             var headers = [("Content-Type", share.kind == .png ? "image/png" : "video/mp4"), ("Accept-Ranges", "bytes"), ("Content-Disposition", "inline; filename=\"zaber.\(share.kind.rawValue)\"")]
             guard let text = request.headers["range"] else { return Response(headers: headers, file: (file, 0..<size)) }
             guard let range = Request.range(text, size: size) else { return Response(status: 416, headers: [("Content-Range", "bytes */\(size)")]) }
             headers.append(("Content-Range", "bytes \(range.lowerBound)-\(range.upperBound - 1)/\(size)"))
             return Response(status: 206, headers: headers, file: (file, range))
-        case ("POST", "komentar"):
-            // Cizí stránka nesmí odeslat komentář za návštěvníka. Vlastní stránka původ posílá jen díky Referrer-Policy: same-origin.
+        case ("POST", "comment"):
+            // Another site must not post a comment on the visitor's behalf. Our own page sends its origin only thanks to Referrer-Policy: same-origin.
             if let origin = request.headers["origin"], origin != "http://\(request.headers["host"] ?? "")" { return Response(status: 403) }
             guard request.headers["content-type"]?.lowercased().hasPrefix("application/x-www-form-urlencoded") == true, let form = Request.form(request.body) else { return Response(status: 400) }
-            let result = try? await store.comment(on: share.token, author: form["jmeno"] ?? "", text: form["text"] ?? "")
+            let result = try? await store.comment(on: share.token, author: form["name"] ?? "", text: form["text"] ?? "")
             switch result {
-            case .added: onComment(); return Response(status: 303, headers: [("Location", "/s/\(share.token)#komentare")])
-            case .invalid: return Response(status: 303, headers: [("Location", "/s/\(share.token)#komentare")])
-            case .tooMany: return Response(status: 303, headers: [("Location", "/s/\(share.token)?stav=plno")])
+            case .added: onComment(); return Response(status: 303, headers: [("Location", "/s/\(share.token)#comments")])
+            case .invalid: return Response(status: 303, headers: [("Location", "/s/\(share.token)#comments")])
+            case .tooMany: return Response(status: 303, headers: [("Location", "/s/\(share.token)?status=full")])
             case .notAllowed: return Response(status: 403)
             case nil: return Response(status: 500)
             }
-        default: return Response(status: action == nil || action == "obsah" || action == "komentar" ? 405 : 404)
+        default: return Response(status: action == nil || action == "content" || action == "comment" ? 405 : 404)
         }
     }
 
@@ -183,7 +183,7 @@ public final class ShareServer: @unchecked Sendable {
         })
     }
 
-    /// Velký soubor po částech, další až po odeslání předchozí.
+    /// A large file in parts, each one only after the previous was sent.
     private func stream(_ handle: FileHandle, left: UInt64, _ connection: NWConnection, _ deadline: Watchdog) {
         deadline.touch()
         guard left > 0, let chunk = try? handle.read(upToCount: Int(min(left, 256 * 1024))), !chunk.isEmpty else {
@@ -201,7 +201,7 @@ public final class ShareServer: @unchecked Sendable {
         connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
     }
 
-    /// Zavře spojení, které příliš dlouho nic nedělá.
+    /// Closes a connection that has been idle for too long.
     private final class Watchdog: @unchecked Sendable {
         private let timer: any DispatchSourceTimer
         init(_ connection: NWConnection, _ queue: DispatchQueue, seconds: Double = 30) {
@@ -235,7 +235,7 @@ struct Request: Equatable {
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":"), colon != line.startIndex, !line.hasPrefix(" "), !line.hasPrefix("\t") else { return .invalid(400) }
             let name = line[..<colon].lowercased()
-            // Dvojí délka nebo hostitel jsou typický začátek útoku.
+            // A duplicate length or host is the typical start of an attack.
             guard headers[name] == nil || !["content-length", "host", "transfer-encoding"].contains(name) else { return .invalid(400) }
             headers[name] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
@@ -252,7 +252,7 @@ struct Request: Equatable {
         return .complete(Request(method: first[0], path: target[0], query: target.count > 1 ? target[1] : "", headers: headers, body: Data(body.prefix(length))))
     }
 
-    /// Jeden rozsah bajtů; `nil`, když mu soubor nevyhoví.
+    /// One byte range; `nil` when it doesn't fit the file.
     static func range(_ text: String, size: UInt64) -> Range<UInt64>? {
         guard text.hasPrefix("bytes=") else { return nil }
         let parts = text.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
@@ -279,7 +279,7 @@ struct Request: Equatable {
     }
 }
 
-/// Stránka, kterou uvidí příjemce odkazu. Bez skriptů a bez čehokoli z internetu.
+/// The page the recipient of a link sees. No scripts and nothing from the internet.
 enum SharePage {
     static let policy = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
@@ -305,11 +305,11 @@ enum SharePage {
     p{color:#ffffffd0}ul{list-style:none;padding:0;margin:0 0 24px}li{padding:14px 0;border-top:1px solid #ffffff2e;overflow-wrap:anywhere;white-space:pre-wrap}li b{display:block;font-weight:600}
     form{display:grid;gap:12px;max-width:560px}label{display:grid;gap:6px}input,textarea{font:inherit;color:#fff;background:#0004;border:1px solid #ffffff73;border-radius:10px;padding:10px 12px;width:100%}
     textarea{min-height:96px;resize:vertical}button{font:inherit;font-weight:600;justify-self:start;min-height:44px;padding:0 20px;border:0;border-radius:10px;background:#fff;color:#260b57;cursor:pointer}
-    :focus-visible{outline:3px solid #ffccf7;outline-offset:2px}.stav{padding:12px 16px;border-radius:10px;background:#0005}
+    :focus-visible{outline:3px solid #ffccf7;outline-offset:2px}.status{padding:12px 16px;border-radius:10px;background:#0005}
     """
 
     private static func document(_ title: String, _ body: String) -> String {
-        "<!doctype html><html lang=\"cs\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>\(escape(title))</title><style>\(style)</style></head><body><main>\(body)</main></body></html>"
+        "<!doctype html><html lang=\"\(Wording.isCzech ? "cs" : "en")\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>\(escape(title))</title><style>\(style)</style></head><body><main>\(body)</main></body></html>"
     }
 
     static func message(_ title: String, _ detail: String) -> String { document(title, "<h1>\(escape(title))</h1><p>\(escape(detail))</p>") }
@@ -317,14 +317,14 @@ enum SharePage {
     static func html(_ share: Share, message: String?) -> String {
         let base = "/s/\(share.token)"
         var body = "<h1>\(escape(share.title))</h1>"
-        body += share.kind == .png ? "<img src=\"\(base)/obsah\" alt=\"\(escape(share.title))\">" : "<video src=\"\(base)/obsah\" controls playsinline preload=\"metadata\"></video>"
-        if let message { body += "<p class=\"stav\" role=\"status\">\(escape(message))</p>" }
+        body += share.kind == .png ? "<img src=\"\(base)/content\" alt=\"\(escape(share.title))\">" : "<video src=\"\(base)/content\" controls playsinline preload=\"metadata\"></video>"
+        if let message { body += "<p class=\"status\" role=\"status\">\(escape(message))</p>" }
         if share.allowsComments {
-            body += "<section id=\"komentare\"><h2>Komentáře</h2>"
-            body += share.comments.isEmpty ? "<p>Zatím tu nic není.</p>" : "<ul>" + share.comments.map { "<li><b>\(escape($0.author))</b>\(escape($0.text))</li>" }.joined() + "</ul>"
+            body += "<section id=\"comments\"><h2>\(escape(L("Comments")))</h2>"
+            body += share.comments.isEmpty ? "<p>\(escape(L("There's nothing here yet.")))</p>" : "<ul>" + share.comments.map { "<li><b>\(escape($0.author))</b>\(escape($0.text))</li>" }.joined() + "</ul>"
             body += """
-            <form method="post" action="\(base)/komentar"><label>Jméno<input name="jmeno" maxlength="\(ShareStore.maximumAuthor)" autocomplete="name"></label>\
-            <label>Komentář<textarea name="text" maxlength="\(ShareStore.maximumText)" required></textarea></label><button>Odeslat komentář</button></form></section>
+            <form method="post" action="\(base)/comment"><label>\(escape(L("Your name")))<input name="name" maxlength="\(ShareStore.maximumAuthor)" autocomplete="name"></label>\
+            <label>\(escape(L("Comment")))<textarea name="text" maxlength="\(ShareStore.maximumText)" required></textarea></label><button>\(escape(L("Post Comment")))</button></form></section>
             """
         }
         return document(share.title, body)

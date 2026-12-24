@@ -1,7 +1,7 @@
 import SwiftUI
 import ZaberCore
 
-/// Panel s textem a štítky vybraného snímku.
+/// Panel with the text and tags of the selected screenshot.
 struct DetailView: View {
     let model: AppModel
     @State private var visibleText = ""
@@ -16,14 +16,14 @@ struct DetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.name).font(.headline).textSelection(.enabled)
                         Text("\(item.pixelWidth) × \(item.pixelHeight) px").monospacedDigit()
-                        Text(item.createdAt.formatted(.dateTime.day().month().year().hour().minute().locale(Locale(identifier: "cs_CZ")))).monospacedDigit()
+                        Text(item.createdAt.formatted(.dateTime.day().month().year().hour().minute().locale(Wording.locale))).monospacedDigit()
                     }
                     .font(.callout)
-                    Button(model.sharing.share(for: item.id) == nil ? "Sdílet…" : "Upravit sdílení…") { sharingItem = item }.buttonStyle(GlassButtonStyle())
+                    Button(model.sharing.share(for: item.id) == nil ? L("Share…") : L("Edit Sharing…")) { sharingItem = item }.buttonStyle(GlassButtonStyle())
                     if let insight = model.insights[item.id] {
                         tags(item, insight)
                         if let summary = insight.summary {
-                            section("Souhrn") { Text(summary).textSelection(.enabled) }
+                            section(L("Summary")) { Text(summary).textSelection(.enabled) }
                         }
                         text(item, insight)
                     } else {
@@ -41,7 +41,7 @@ struct DetailView: View {
             .onChange(of: item.id) { newTag = "" }
             .sheet(item: $sharingItem) { ShareSheet(model: model, item: $0) }
         } else {
-            Text("Vyberte snímek").foregroundStyle(.white.opacity(0.75)).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("Select a screenshot").foregroundStyle(.white.opacity(0.75)).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -49,30 +49,30 @@ struct DetailView: View {
 
     @ViewBuilder private func pending(_ item: ShotItem) -> some View {
         if !model.readsText {
-            Text("Čtení textu je vypnuté v\u{A0}Nastavení.").foregroundStyle(.white.opacity(0.75))
+            Text("Text reading is turned off in Settings.").foregroundStyle(.white.opacity(0.75))
         } else if model.failedAnalyses.contains(item.id) {
-            Text("Text se nepodařilo přečíst.")
-            Button("Zkusit znovu") { model.analyzeAgain(item) }
+            Text("The text couldn't be read.")
+            Button("Try Again") { model.analyzeAgain(item) }
         } else {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Čte se text… Poprvé to může trvat i\u{A0}půl minuty.").foregroundStyle(.white.opacity(0.75))
+                Text("Reading text… The first time can take up to half a minute.").foregroundStyle(.white.opacity(0.75))
             }
             .accessibilityElement(children: .combine)
         }
     }
 
     private func tags(_ item: ShotItem, _ insight: Insight) -> some View {
-        section("Štítky") {
+        section(L("Tags")) {
             if !insight.tags.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(insight.tags, id: \.self) { tag in
                         HStack(spacing: 2) {
-                            Button(tag) { model.query = tag }.help("Najít snímky se štítkem \(tag)")
-                            Button("Odebrat štítek \(tag)", systemImage: "xmark") { setTags(item, insight.tags.filter { $0 != tag }) }
+                            Button(tag) { model.query = tag }.help("Find screenshots tagged \(tag)")
+                            Button("Remove tag \(tag)", systemImage: "xmark") { setTags(item, insight.tags.filter { $0 != tag }) }
                                 .labelStyle(.iconOnly).font(.caption2.weight(.semibold)).foregroundStyle(.white.opacity(0.75))
                                 .frame(width: 24, height: 24).contentShape(Rectangle())
-                                .help("Odebrat štítek")
+                                .help("Remove tag")
                         }
                         .buttonStyle(.plain)
                         .padding(.leading, 9)
@@ -80,7 +80,7 @@ struct DetailView: View {
                     }
                 }
             }
-            TextField("Přidat štítek", text: $newTag)
+            TextField("Add tag", text: $newTag)
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 10).frame(height: 30)
                 .background(Palette.well, in: RoundedRectangle(cornerRadius: 9))
@@ -98,11 +98,11 @@ struct DetailView: View {
     @ViewBuilder private func text(_ item: ShotItem, _ insight: Insight) -> some View {
         section("Text") {
             if insight.lines.isEmpty {
-                Text("Ve snímku není žádný text.").foregroundStyle(.white.opacity(0.75))
+                Text("There's no text in the screenshot.").foregroundStyle(.white.opacity(0.75))
             } else if visibleText.isEmpty {
-                Text("Všechen text je rozostřený nebo oříznutý.").foregroundStyle(.white.opacity(0.75))
+                Text("All the text is blurred or cropped out.").foregroundStyle(.white.opacity(0.75))
             } else {
-                Button(justCopied ? "Zkopírováno" : "Kopírovat text") {
+                Button(justCopied ? L("Copied") : L("Copy Text")) {
                     let text = visibleText
                     Task {
                         Exporter.copy(text: text)
@@ -125,7 +125,7 @@ struct DetailView: View {
     }
 }
 
-/// Štítky vedle sebe s přechodem na další řádek.
+/// Tags side by side, wrapping to the next line.
 struct FlowLayout: SwiftUI.Layout {
     let spacing: CGFloat
 

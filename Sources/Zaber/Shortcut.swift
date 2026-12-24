@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Observation
+import ZaberCore
 
 enum CaptureKind: String, CaseIterable, Codable {
     case area, window, screen, scroll, recording
@@ -9,21 +10,21 @@ enum CaptureKind: String, CaseIterable, Codable {
 
     var title: String {
         switch self {
-        case .area: "Vyfotit oblast"
-        case .window: "Vyfotit okno"
-        case .screen: "Vyfotit obrazovku"
-        case .scroll: "Vyfotit dlouhou stránku"
-        case .recording: "Spustit nebo ukončit nahrávání"
+        case .area: L("Capture Area")
+        case .window: L("Capture Window")
+        case .screen: L("Capture Screen")
+        case .scroll: L("Capture Long Page")
+        case .recording: L("Start or Stop Recording")
         }
     }
 
     var noun: String {
         switch self {
-        case .area: "Část obrazovky"
-        case .window: "Jedno okno"
-        case .screen: "Celá obrazovka"
-        case .scroll: "Dlouhá stránka"
-        case .recording: "Nahrávka"
+        case .area: L("Part of the screen")
+        case .window: L("One window")
+        case .screen: L("Entire screen")
+        case .scroll: L("Long page")
+        case .recording: L("Recording")
         }
     }
 
@@ -50,9 +51,9 @@ struct Shortcut: Codable, Hashable {
         self.key = key
     }
 
-    /// `nil` pro klávesy, které nejdou čitelně pojmenovat.
+    /// `nil` for keys that can't be named readably.
     init?(event: NSEvent) {
-        // Horní řada dává na české klávesnici písmena s háčky, zkratka se ale čte jako číslice.
+        // On a Czech keyboard the top row gives accented letters, but the shortcut reads as a digit.
         let digits = [kVK_ANSI_1: "1", kVK_ANSI_2: "2", kVK_ANSI_3: "3", kVK_ANSI_4: "4", kVK_ANSI_5: "5",
                       kVK_ANSI_6: "6", kVK_ANSI_7: "7", kVK_ANSI_8: "8", kVK_ANSI_9: "9", kVK_ANSI_0: "0"]
         let code = Int(event.keyCode)
@@ -78,13 +79,13 @@ struct Shortcut: Codable, Hashable {
         return UInt32(value)
     }
 
-    /// Globální zkratka nesmí zabrat psaní ani běžné příkazy aplikací jako ⌘C.
+    /// A global shortcut must not take over typing or common app commands like ⌘C.
     var isAllowed: Bool {
         flags.contains(.control) || (flags.contains(.command) && !flags.isDisjoint(with: [.option, .shift]))
     }
 }
 
-/// Nahrání nové zkratky v Nastavení.
+/// Recording a new shortcut in Settings.
 @Observable
 final class ShortcutRecorder {
     private let model: AppModel
@@ -98,7 +99,7 @@ final class ShortcutRecorder {
         stop()
         recording = kind
         message = nil
-        // Vlastní zkratky by se jinak spustily místo nahrání.
+        // Otherwise the app's own shortcuts would trigger instead of being recorded.
         model.suspendHotKeys(true)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, recording != nil else { return event }
@@ -119,7 +120,7 @@ final class ShortcutRecorder {
         guard let kind = recording else { return }
         if event.keyCode == kVK_Escape { return stop() }
         guard let shortcut = Shortcut(event: event), shortcut.isAllowed else {
-            message = "Použijte písmeno nebo číslici s\u{A0}klávesou ⌃, případně ⌘ spolu s\u{A0}⌥ nebo ⇧."
+            message = L("Use a letter or digit with the ⌃ key, or ⌘ together with ⌥ or ⇧.")
             return
         }
         stop()

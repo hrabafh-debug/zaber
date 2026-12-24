@@ -1,14 +1,14 @@
 import CoreGraphics
 import Foundation
 
-/// Skládá dlouhou stránku ze snímků téže oblasti, pořízených během rolování.
-/// Přidává jen řádky, jejichž poloha je jistá; pevnou hlavičku a patičku nechá v obraze jednou.
+/// Assembles a long page from frames of the same area taken while scrolling.
+/// Adds only rows whose position is certain; a fixed header and footer stay in the picture once.
 public struct Stitcher {
     public enum Outcome: Sendable, Equatable {
         case first, unchanged, added(Int)
-        /// Poloha je známá, ale nic nového pod koncem není.
+        /// The position is known but there is nothing new below the end.
         case moved
-        /// Snímek nešlo jednoznačně napojit.
+        /// The frame couldn't be joined unambiguously.
         case lost
         case full
     }
@@ -19,10 +19,10 @@ public struct Stitcher {
     private struct Frame {
         let pixels: [UInt8]
         let hashes: [UInt64]
-        /// Hrubé otisky řádku. Převod barev obrazovky přidává do pixelů jemný šum, na kterém přesný otisk selže;
-        /// víc posunutých stupnic zaručí, že se aspoň jeden otisk trefí mimo hranici.
+        /// Coarse fingerprints of a row. Screen color conversion adds fine noise to the pixels that an exact fingerprint fails on;
+        /// several shifted scales guarantee that at least one fingerprint falls away from a boundary.
         let marks: [[UInt64]]
-        /// Průměrný jas ve sloupcích, pro srovnání odolné proti drobným změnám.
+        /// Average brightness in columns, for a comparison that tolerates small changes.
         let rows: [UInt8]
     }
 
@@ -34,7 +34,7 @@ public struct Stitcher {
     private var canvasRows = 0
     private var footerHeight = Int.max
     private var footer: [UInt8] = []
-    /// Poslední snímek se nepodařilo napojit.
+    /// The last frame couldn't be joined.
     public private(set) var isLost = false
 
     public init() {}
@@ -60,7 +60,7 @@ public struct Stitcher {
         isLost = false
         if shift == 0 { last = frame; return .unchanged }
 
-        // Prázdné okraje se tváří jako pevné, skutečná patička je proto nejmenší z odhadů.
+        // Empty margins look fixed, so the real footer is the smallest of the estimates.
         footerHeight = min(footerHeight, foot)
         if canvasRows == 0 {
             canvasRows = height - foot
@@ -89,7 +89,7 @@ public struct Stitcher {
                        provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 
-    // MARK: Porovnání
+    // MARK: Comparison
 
     private static func frame(_ image: CGImage) -> Frame? {
         let width = image.width, height = image.height
@@ -103,7 +103,7 @@ public struct Stitcher {
             return true
         }
         guard drawn else { return nil }
-        // Vpravo se při rolování objevuje posuvník, do srovnání nepatří.
+        // A scroll bar appears on the right while scrolling, it doesn't belong in the comparison.
         let used = width - min(width / 8, 36), size = used / buckets
         var hashes = [UInt64](repeating: 0, count: height), rows = [UInt8](repeating: 0, count: height * buckets)
         pixels.withUnsafeBytes { bytes in
@@ -143,17 +143,17 @@ public struct Stitcher {
         return difference <= buckets
     }
 
-    /// Řádek se viditelně liší od řádku nad ním.
+    /// The row differs visibly from the row above it.
     private static func changes(_ frame: Frame, _ y: Int) -> Bool {
         (0..<buckets).contains { abs(Int(frame.rows[y * buckets + $0]) - Int(frame.rows[(y - 1) * buckets + $0])) > 4 }
     }
 
-    /// O kolik se obsah posunul nahoru; `nil`, když to nejde poznat jednoznačně.
+    /// How far the content moved up; `nil` when it can't be determined unambiguously.
     private static func shift(_ a: Frame, _ b: Frame, height: Int, head: Int, foot: Int) -> Int? {
         let range = head..<max(head, height - foot)
         guard range.count > 24 else { return nil }
-        // Stejné řádky hlasují pro posun. Čím častější řádek, tím menší hlas, jinak by v tabulkách a seznamech
-        // přehlasovaly správný posun řádky, které se opakují v každé položce.
+        // Identical rows vote for an offset. The more common the row, the smaller its vote, otherwise in tables and lists
+        // the correct offset would be outvoted by rows that repeat in every item.
         var votes: [Int: Double] = [:]
         for (old, new) in zip([a.hashes] + a.marks, [b.hashes] + b.marks) {
             var places: [UInt64: [Int]] = [:]
@@ -168,7 +168,7 @@ public struct Stitcher {
             guard overlap.count >= 24 else { continue }
             var informative = 0, matched = 0
             for z in overlap {
-                // Rozhodují jen řádky, na kterých se něco mění.
+                // Only rows where something changes decide.
                 guard z > overlap.lowerBound, changes(b, z) || changes(a, z + shift) else { continue }
                 informative += 1
                 if same(a, z + shift, b, z) { matched += 1 }
@@ -177,7 +177,7 @@ public struct Stitcher {
             scores.append((shift, Double(matched) / Double(informative)))
         }
         guard let best = scores.max(by: { $0.score < $1.score }), best.score >= 0.9 else { return nil }
-        // Opakující se obsah sedí na víc místech stejně dobře.
+        // Repeating content fits equally well in several places.
         if scores.contains(where: { $0.shift != best.shift && $0.score > best.score - 0.05 }) { return nil }
         return best.shift
     }

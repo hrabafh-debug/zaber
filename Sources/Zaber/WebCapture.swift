@@ -7,12 +7,12 @@ enum WebCaptureError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .address: "Tohle není adresa webu. Zadejte ji třeba ve tvaru example.com."
-        case .timeout: "Stránka se nenačetla do 30 sekund. Zkontrolujte připojení a zkuste to znovu."
-        case .frozen: "Stránka přestala odpovídat. Zkuste to znovu nebo vypněte celou stránku."
-        case .notPage: "Na adrese není webová stránka, ale soubor ke stažení."
-        case .load(let reason): "Stránku se nepodařilo načíst: \(reason)"
-        case .snapshot: "Stránku se nepodařilo vyfotit. Zkuste to znovu nebo vypněte celou stránku."
+        case .address: L("This isn't a website address. Enter something like example.com.")
+        case .timeout: L("The page didn't load within 30 seconds. Check your connection and try again.")
+        case .frozen: L("The page stopped responding. Try again or turn off Whole page.")
+        case .notPage: L("The address leads to a file to download, not a web page.")
+        case .load(let reason): L("The page couldn't be loaded: \(reason)")
+        case .snapshot: L("The page couldn't be captured. Try again or turn off Whole page.")
         }
     }
 }
@@ -22,7 +22,7 @@ struct WebOptions: Hashable {
     var wholePage = true
     var dark = false
 
-    /// Běžná výška okna k dané šířce.
+    /// Usual window height for the given width.
     var height: Int { width < 500 ? 844 : width < 1000 ? 1024 : 900 }
 }
 
@@ -30,17 +30,17 @@ struct WebShot {
     let image: CGImage
     let title: String
     let scale: Double
-    /// Stránka byla delší, než kolik se dá uložit.
+    /// The page was longer than what can be saved.
     let isCut: Bool
 }
 
-/// Načte stránku v neviditelném okně a vyfotí ji. Nic si nepamatuje, cookies ani historii.
+/// Loads a page in an invisible window and captures it. It remembers nothing, neither cookies nor history.
 final class WebCapture: NSObject, WKNavigationDelegate {
     private let options: WebOptions
     private let window: NSWindow
     private let web: WKWebView
     private var loading: CheckedContinuation<Void, any Error>?
-    /// Čekání na odpověď stránky. Zaseknutá neodpoví nikdy, proto ho ukončí i limit nebo zrušení.
+    /// Waiting for the page to respond. A stuck page never does, so a time limit or cancelling ends the wait too.
     private var asking: CheckedContinuation<Any?, any Error>?
     private var failure: (any Error)?
     static let maximumHeight: CGFloat = 16_000
@@ -50,7 +50,7 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.mediaTypesRequiringUserActionForPlayback = .all
-        // Okno není vidět, časovače stránky by jinak systém zpomalil.
+        // The window isn't visible, so the system would otherwise slow down the page's timers.
         configuration.preferences.inactiveSchedulingPolicy = .none
         let frame = CGRect(x: 0, y: 0, width: options.width, height: options.height)
         web = WKWebView(frame: frame, configuration: configuration)
@@ -63,13 +63,13 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         window.appearance = NSAppearance(named: options.dark ? .darkAqua : .aqua)
         window.contentView = web
         window.ignoresMouseEvents = true
-        // Mimo obrazovku, ale otevřené; zavřenému oknu by stránka přestala kreslit.
+        // Off screen but open; in a closed window the page would stop drawing.
         window.setFrameOrigin(CGPoint(x: -30_000, y: -30_000))
         window.orderBack(nil)
         web.navigationDelegate = self
     }
 
-    /// Doplní https a odmítne všechno kromě webu.
+    /// Adds https and rejects everything except web addresses.
     static func url(from text: String) throws -> URL {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { throw WebCaptureError.address }
@@ -129,7 +129,7 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         loading = nil
     }
 
-    // MARK: Načítání
+    // MARK: Loading
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finish(.success(())) }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { fail(error) }
@@ -137,7 +137,7 @@ final class WebCapture: NSObject, WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(.failure(WebCaptureError.snapshot)) }
 
     private func fail(_ error: any Error) {
-        // Přesměrování zruší předchozí načítání, nové ale pokračuje.
+        // A redirect cancels the previous load, but the new one continues.
         if (error as NSError).code == NSURLErrorCancelled { return }
         if (error as NSError).domain == "WebKitErrorDomain", (error as NSError).code == 102 { return finish(.failure(WebCaptureError.notPage)) }
         finish(.failure(WebCaptureError.load(error.localizedDescription)))
@@ -155,15 +155,15 @@ final class WebCapture: NSObject, WKNavigationDelegate {
 
     @discardableResult
     private func run(_ script: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
-        // Vlastní prostředí, do kterého skripty stránky nevidí.
+        // A separate environment that the page's scripts can't see into.
         try await ask {
             web.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .defaultClient) { [weak self] result in self?.answer(result.map { $0 }) }
         }
     }
 
-    /// Počká na písma a obrázky. Projede stránku, aby se načetly i ty, které čekají na rolování.
+    /// Waits for fonts and images. Scrolls through the page so that those waiting for scrolling load too.
     private func settle() async throws {
-        // Časovače ve skryté stránce systém zpomaluje, čeká se proto tady.
+        // The system slows down timers in a hidden page, so the waiting happens here.
         let limit = ContinuousClock.now + .seconds(8)
         if options.wholePage {
             var y = 0.0
@@ -183,14 +183,14 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         try await Task.sleep(for: .milliseconds(300))
     }
 
-    // MARK: Focení
+    // MARK: Capturing
 
     private func shoot() async throws -> WebShot {
         let title = (web.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let view = CGFloat(options.height)
         guard options.wholePage else { return WebShot(image: try await tile(), title: title, scale: 2, isCut: false) }
 
-        // Pevné prvky patří na stránku jednou: horní na začátek, spodní na konec.
+        // Fixed elements belong on the page once: top ones at the start, bottom ones at the end.
         try await run("""
             const style = document.createElement('style');
             style.textContent = '*{scroll-behavior:auto!important;scroll-snap-type:none!important}::-webkit-scrollbar{display:none!important}';
@@ -212,7 +212,7 @@ final class WebCapture: NSObject, WKNavigationDelegate {
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw WebCaptureError.snapshot }
         var top: CGFloat = 0
         while top < total {
-            // Poslední díl se zarovná ke konci stránky a překryje předchozí.
+            // The last part is aligned to the end of the page and overlaps the previous one.
             let y = max(0, min(top, total - view)), isFirst = top == 0, isLast = top + view >= total
             try await run("""
                 for (const e of document.querySelectorAll('[data-zaber]')) {
@@ -224,7 +224,7 @@ final class WebCapture: NSObject, WKNavigationDelegate {
             try await Task.sleep(for: .milliseconds(60))
             let actual = try await run("return scrollY") as? Double ?? Double(y)
             let image = try await tile()
-            // Nejdřív se dokreslí spodek; horní část předchozího dílu má přednost kvůli hlavičce.
+            // The bottom is drawn first; the upper part of the previous piece takes priority because of the header.
             ctx.saveGState()
             ctx.clip(to: CGRect(x: 0, y: 0, width: CGFloat(options.width * 2), height: (total - top) * 2))
             ctx.draw(image, in: CGRect(x: 0, y: (total - CGFloat(actual) - view) * 2, width: CGFloat(options.width * 2), height: view * 2))
@@ -235,7 +235,7 @@ final class WebCapture: NSObject, WKNavigationDelegate {
         return WebShot(image: image, title: title, scale: 2, isCut: CGFloat(measured) > total)
     }
 
-    /// Viditelná část v dvojnásobném rozlišení bez ohledu na to, jaký displej je připojený.
+    /// The visible part at double resolution, no matter which display is connected.
     private func tile() async throws -> CGImage {
         let configuration = WKSnapshotConfiguration()
         configuration.rect = web.bounds

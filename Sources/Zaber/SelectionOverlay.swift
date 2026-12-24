@@ -1,15 +1,16 @@
 import AppKit
+import ZaberCore
 
 enum SelectionMode { case area, window }
 
 enum SelectionResult {
-    /// Výřez, jeho měřítko a poloha v bodech od levého horního rohu dané obrazovky.
+    /// The crop, its scale and its position in points from the top left corner of the given screen.
     case area(CGImage, scale: Double, rect: CGRect, screen: CGDirectDisplayID)
     case window(WindowInfo)
     case cancelled
 }
 
-/// Zmrazený obraz přes všechny monitory, na kterém se vybírá oblast nebo okno.
+/// A frozen picture across all monitors on which an area or window is selected.
 final class SelectionOverlay {
     private var panels: [NSPanel] = []
     private var views: [SelectionView] = []
@@ -53,7 +54,7 @@ final class SelectionOverlay {
     }
 
     func toggleMode() {
-        // Dlouhá stránka se vybírá jen oblastí.
+        // A long page is selected only by area.
         guard mode == .window || hasWindows else { return }
         mode = mode == .area ? .window : .area
         views.forEach { $0.refresh() }
@@ -115,7 +116,7 @@ final class SelectionView: NSView {
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self
         ))
-        setAccessibilityLabel("Výběr části obrazovky. Mezerník přepíná oblast a okno, Escape ruší.")
+        setAccessibilityLabel(L("Screen area selection. Space switches between area and window, Escape cancels."))
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -163,7 +164,7 @@ final class SelectionView: NSView {
         badgeText.frame = CGRect(x: 6, y: 4, width: width - 12, height: 17)
     }
 
-    /// Převod výběru v bodech na celé pixely zmrazeného obrazu.
+    /// Converts a selection in points to whole pixels of the frozen picture.
     static func pixels(_ rect: CGRect, viewSize: CGSize, image: CGImage) -> CGRect {
         let sx = CGFloat(image.width) / viewSize.width, sy = CGFloat(image.height) / viewSize.height
         let minX = (rect.minX * sx).rounded(), minY = (rect.minY * sy).rounded()
@@ -196,7 +197,7 @@ final class SelectionView: NSView {
             return
         }
         defer { anchor = nil }
-        // Klik bez tažení není výběr, čeká se dál.
+        // A click without dragging isn't a selection, keep waiting.
         guard let selection, selection.width >= 3, selection.height >= 3,
               let part = image.cropping(to: Self.pixels(selection, viewSize: bounds.size, image: image)) else {
             self.selection = nil

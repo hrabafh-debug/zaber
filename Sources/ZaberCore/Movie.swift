@@ -1,14 +1,14 @@
 import CoreGraphics
 import Foundation
 
-/// Úsek zdrojového záznamu v sekundách.
+/// A segment of the source recording in seconds.
 public struct TimeSpan: Codable, Hashable, Sendable {
     public var start, end: Double
     public init(_ start: Double, _ end: Double) { self.start = start; self.end = end }
     public var length: Double { end - start }
 }
 
-/// Přiblížení na místo v obraze. `center` je v podílech šířky a výšky, počátek vlevo nahoře.
+/// A zoom to a place in the picture. `center` is in fractions of the width and height, origin at the top left.
 public struct Zoom: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var span: TimeSpan
@@ -37,12 +37,12 @@ public struct CameraStyle: Codable, Hashable, Sendable {
     public enum Corner: String, Codable, CaseIterable, Sendable { case topLeft, topRight, bottomLeft, bottomRight }
     public var visible = true
     public var corner = Corner.bottomRight
-    /// Průměr jako podíl kratší strany obrazu.
+    /// Diameter as a fraction of the picture's shorter side.
     public var size = 0.24
     public init() {}
 }
 
-/// Pohyb obrazu v prostoru během celého videa.
+/// Movement of the picture in space throughout the video.
 public enum Motion: String, Codable, CaseIterable, Sendable { case none, float, swing, rise }
 
 public struct MovieProject: Codable, Hashable, Sendable {
@@ -51,9 +51,9 @@ public struct MovieProject: Codable, Hashable, Sendable {
     public static let defaultClickVolume = 0.5
 
     public var version = Self.currentVersion
-    /// Ponechané části záznamu v pořadí přehrávání.
+    /// Kept parts of the recording in playback order.
     public var segments: [TimeSpan]
-    /// Přiblížení a texty jsou v čase záznamu, střih je proto neposune mimo dění.
+    /// Zooms and texts are in recording time, so cutting doesn't shift them away from the action.
     public var zooms: [Zoom] = []
     public var titles: [Title] = []
     public var style: FrameStyle
@@ -63,11 +63,11 @@ public struct MovieProject: Codable, Hashable, Sendable {
     public var camera = CameraStyle()
     public var systemVolume = 1.0
     public var microphoneVolume = 1.0
-    /// Hlasitost doplněného zvuku kliknutí. Starší úpravy hodnotu nemají a zůstanou beze zvuku.
+    /// Volume of the added click sound. Older edits don't have the value and stay silent.
     public var clickVolume: Double?
     public var hasSystemAudio: Bool
     public var hasMicrophone: Bool
-    /// Naklonění ve stupních.
+    /// Tilt in degrees.
     public var yaw = 0.0
     public var pitch = 0.0
     public var motion = Motion.none
@@ -75,13 +75,13 @@ public struct MovieProject: Codable, Hashable, Sendable {
     public init(duration: Double, style: FrameStyle = FrameStyle(), hasSystemAudio: Bool = false, hasMicrophone: Bool = false) {
         segments = [TimeSpan(0, duration)]
         self.style = style; self.hasSystemAudio = hasSystemAudio; self.hasMicrophone = hasMicrophone
-        // Mikrofon skutečné kliknutí většinou zachytí, podruhé by rušilo.
+        // The microphone usually picks up the real click, a second one would be distracting.
         clickVolume = hasMicrophone ? 0 : Self.defaultClickVolume
     }
 
     public var duration: Double { segments.reduce(0) { $0 + $1.length } }
 
-    /// Čas ve výsledném videu → čas v záznamu.
+    /// Time in the resulting video → time in the recording.
     public func sourceTime(_ time: Double) -> Double {
         var rest = max(0, time)
         for segment in segments {
@@ -91,7 +91,7 @@ public struct MovieProject: Codable, Hashable, Sendable {
         return segments.last?.end ?? 0
     }
 
-    /// Čas v záznamu → čas ve videu; `nil`, když je místo vystřižené.
+    /// Time in the recording → time in the video; `nil` when the place is cut out.
     public func outputTime(_ source: Double) -> Double? {
         var before = 0.0
         for segment in segments {
@@ -101,14 +101,14 @@ public struct MovieProject: Codable, Hashable, Sendable {
         return nil
     }
 
-    /// Kde ve videu úsek začíná.
+    /// Where in the video the segment starts.
     public func outputStart(_ index: Int) -> Double { segments.prefix(index).reduce(0) { $0 + $1.length } }
 
     public func segmentIndex(at time: Double) -> Int? {
         segments.indices.first { time < outputStart($0) + segments[$0].length } ?? segments.indices.last
     }
 
-    /// - Returns: `false`, když je řez moc blízko kraje úseku.
+    /// - Returns: `false` when the cut is too close to the edge of a segment.
     @discardableResult
     public mutating func split(at time: Double) -> Bool {
         guard let index = segmentIndex(at: time) else { return false }
@@ -118,7 +118,7 @@ public struct MovieProject: Codable, Hashable, Sendable {
         return true
     }
 
-    /// Poslední úsek smazat nejde, video by bylo prázdné.
+    /// The last segment can't be deleted, the video would be empty.
     @discardableResult
     public mutating func removeSegment(_ index: Int) -> Bool {
         guard segments.count > 1, segments.indices.contains(index) else { return false }
@@ -126,7 +126,7 @@ public struct MovieProject: Codable, Hashable, Sendable {
         return true
     }
 
-    /// Posune kraj úseku; nepřekryje sousedy a nevyjede ze záznamu.
+    /// Moves the edge of a segment; it won't overlap its neighbors or leave the recording.
     public mutating func trim(_ index: Int, start: Double? = nil, end: Double? = nil, sourceDuration: Double) {
         guard segments.indices.contains(index) else { return }
         let lower = index > 0 ? segments[index - 1].end : 0
@@ -135,14 +135,14 @@ public struct MovieProject: Codable, Hashable, Sendable {
         if let end { segments[index].end = max(min(end, upper), segments[index].start + Self.minimumLength) }
     }
 
-    // MARK: Přiblížení
+    // MARK: Zooms
 
     static let ramp = 0.8
-    /// Obraz se ustálí těsně před kliknutím.
+    /// The picture settles just before the click.
     static let lead = 0.9
 
-    /// Měřítko a střed záběru v daném čase záznamu. Přechody jsou plynulé a okraj obrazu se neodkryje.
-    /// Z přiblížení, na které hned navazuje další, obraz rovnou přejede a mezi nimi se neoddálí.
+    /// Scale and center of the view at the given recording time. Transitions are smooth and the edge of the picture is never exposed.
+    /// From a zoom directly followed by another, the picture glides straight over without zooming out in between.
     public func view(at source: Double) -> (scale: Double, center: CGPoint) {
         let whole = (scale: 1.0, center: CGPoint(x: 0.5, y: 0.5))
         guard let zoom = zooms.first(where: { source >= $0.span.start && source < $0.span.end }) else { return whole }
@@ -166,7 +166,7 @@ public struct MovieProject: Codable, Hashable, Sendable {
         return t * t * t * (t * (t * 6 - 15) + 10)
     }
 
-    /// Volné místo pro nové přiblížení nebo `nil`, když tam už jedno je.
+    /// Free space for a new zoom, or `nil` when there already is one.
     public func freeSpan(at source: Double, length: Double, sourceDuration: Double) -> TimeSpan? {
         guard !zooms.contains(where: { source >= $0.span.start && source < $0.span.end }) else { return nil }
         let lower = zooms.map(\.span.end).filter { $0 <= source }.max() ?? 0
@@ -184,7 +184,7 @@ public struct MovieProject: Codable, Hashable, Sendable {
         if end - start >= 0.4 { zooms[index].span = TimeSpan(start, end) }
     }
 
-    /// Navrhne přiblížení z kliknutí: blízká kliknutí spojí, daleká oddělí.
+    /// Suggests zooms from clicks: joins nearby clicks and separates distant ones.
     public static func automaticZooms(clicks: [CursorTrack.Sample], duration: Double, scale: Double = 1.8) -> [Zoom] {
         var groups: [[CursorTrack.Sample]] = []
         for click in clicks where click.time <= duration && (0...1).contains(click.x) && (0...1).contains(click.y) {
@@ -197,10 +197,10 @@ public struct MovieProject: Codable, Hashable, Sendable {
         }
         var zooms: [Zoom] = []
         for group in groups {
-            // Další místo má přednost: předchozí přiblížení kvůli němu skončí dřív, ale nezmizí.
+            // The next place takes priority: the previous zoom ends sooner because of it but doesn't disappear.
             let wanted = group[0].time - lead
             if let last = zooms.last {
-                // Oddálit se jen na okamžik by trhalo, blízká přiblížení proto na sebe navážou.
+                // Zooming out for just a moment would be jerky, so nearby zooms follow on from each other.
                 let isClose = wanted - last.span.end < 2 * ramp
                 zooms[zooms.count - 1].span.end = max(last.span.start + 1.2, isClose ? wanted : last.span.end)
             }
@@ -212,9 +212,9 @@ public struct MovieProject: Codable, Hashable, Sendable {
         return zooms
     }
 
-    // MARK: Pohyb v prostoru
+    // MARK: Movement in space
 
-    /// Naklonění ve stupních a zmenšení v daném čase výsledného videa.
+    /// Tilt in degrees and reduction at the given time of the resulting video.
     public func pose(at time: Double) -> (yaw: Double, pitch: Double, scale: Double) {
         switch motion {
         case .none: return (yaw, pitch, 1)
@@ -229,14 +229,14 @@ public struct MovieProject: Codable, Hashable, Sendable {
     }
 }
 
-/// Poloha myši zaznamenaná odděleně od obrazu, v podílech šířky a výšky záběru.
+/// Mouse position recorded separately from the picture, in fractions of the width and height of the captured area.
 public struct CursorTrack: Sendable, Hashable {
     public struct Sample: Sendable, Hashable {
         public let time, x, y: Double
         public let click: Bool
         public init(time: Double, x: Double, y: Double, click: Bool = false) { self.time = time; self.x = x; self.y = y; self.click = click }
 
-        /// Jeden řádek souboru; při pádu se ztratí nanejvýš poslední.
+        /// One line of the file; a crash loses the last one at most.
         public var line: String { String(format: "%.4f %.5f %.5f %d\n", locale: Locale(identifier: "en_US_POSIX"), time, x, y, click ? 1 : 0) }
     }
 
@@ -248,7 +248,7 @@ public struct CursorTrack: Sendable, Hashable {
         clicks = samples.filter(\.click)
     }
 
-    /// Neúplné a nečitelné řádky se přeskočí.
+    /// Incomplete and unreadable lines are skipped.
     public init(text: String) {
         self.init(samples: text.split(separator: "\n").compactMap { line in
             let parts = line.split(separator: " ").compactMap { Double($0) }
@@ -256,7 +256,7 @@ public struct CursorTrack: Sendable, Hashable {
         })
     }
 
-    /// Lehce vyhlazená poloha.
+    /// Slightly smoothed position.
     public func position(at time: Double) -> CGPoint? {
         guard !samples.isEmpty else { return nil }
         let points = [-0.05, 0, 0.05].map { raw(at: time + $0) }
@@ -275,7 +275,7 @@ public struct CursorTrack: Sendable, Hashable {
         return CGPoint(x: before.x + (after.x - before.x) * part, y: before.y + (after.y - before.y) * part)
     }
 
-    /// Kliknutí, jehož kruh je právě vidět, a jeho stáří 0–1.
+    /// The click whose circle is currently visible, and its age 0–1.
     public func ripple(at time: Double, length: Double = 0.45) -> (point: CGPoint, progress: Double)? {
         guard let click = clicks.last(where: { $0.time <= time }), time - click.time < length else { return nil }
         return (CGPoint(x: click.x, y: click.y), (time - click.time) / length)

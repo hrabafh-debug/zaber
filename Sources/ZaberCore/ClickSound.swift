@@ -1,11 +1,11 @@
 import AVFoundation
 
-/// Zvuk tlačítka myši. Vzniká výpočtem, žádná cizí nahrávka se nepoužívá.
+/// Mouse button sound. It is computed, no third-party recording is used.
 enum ClickSound {
     static let rate = 48_000.0
     static let length = 0.12
 
-    /// Stisk a po chvilce tišší uvolnění.
+    /// A press and, a moment later, a quieter release.
     static let samples: [Float] = {
         var seed: UInt32 = 0x2545F491
         func noise() -> Double {
@@ -25,11 +25,11 @@ enum ClickSound {
             }
         }
         let peak = output.map(abs).max() ?? 1
-        // Konec doběhne do ticha, aby nelupnul.
+        // The end fades to silence so it doesn't pop.
         return output.enumerated().map { Float($1 / peak * 0.9 * min(1, Double(output.count - 1 - $0) / 480)) }
     }()
 
-    /// - Returns: `nil`, když v ponechaných úsecích žádné kliknutí není.
+    /// - Returns: `nil` when the kept segments contain no click.
     static func insert(into composition: AVMutableComposition, project: MovieProject, clicks: [CursorTrack.Sample]) async throws -> AVMutableCompositionTrack? {
         let times = outputTimes(project: project, clicks: clicks)
         guard !times.isEmpty else { return nil }
@@ -37,7 +37,7 @@ enum ClickSound {
         guard let sound = try await asset.loadTracks(withMediaType: .audio).first,
               let target = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
         for (index, start) in times.enumerated() {
-            // Další kliknutí předchozí zvuk utne a poslední nesmí video prodloužit.
+            // The next click cuts off the previous sound, and the last one must not extend the video.
             let end = index + 1 < times.count ? times[index + 1] : project.duration
             let part = min(length, end - start)
             guard part > 0.001 else { continue }
@@ -61,11 +61,11 @@ enum ClickSound {
 
         func url() throws -> URL {
             if let file, FileManager.default.fileExists(atPath: file.path) { return file }
-            let url = FileManager.default.temporaryDirectory.appending(path: "zaber-klik-\(UUID().uuidString).caf")
+            let url = FileManager.default.temporaryDirectory.appending(path: "zaber-click-\(UUID().uuidString).caf")
             let samples = ClickSound.samples
             guard let format = AVAudioFormat(standardFormatWithSampleRate: ClickSound.rate, channels: 1),
                   let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)), let channel = buffer.floatChannelData?[0]
-            else { throw MovieError.exportFailed("nejde připravit zvuk kliknutí") }
+            else { throw MovieError.exportFailed(L("the click sound can't be prepared")) }
             buffer.frameLength = buffer.frameCapacity
             for (index, value) in samples.enumerated() { channel[index] = value }
             try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)

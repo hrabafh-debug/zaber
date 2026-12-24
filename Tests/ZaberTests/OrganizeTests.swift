@@ -17,30 +17,30 @@ private func key(_ characters: String, _ code: Int, _ flags: NSEvent.ModifierFla
         let item = try #require(await fixture.app.add(sampleImage(), source: .area, scale: 2))
         await fixture.app.waitForAnalysis()
         #expect(fixture.app.items[0].name == "Faktura za prosinec")
-        #expect(fixture.app.insights[item.id]?.tags == ["Faktura"])
+        #expect(fixture.app.insights[item.id]?.tags == ["Invoice"])
         fixture.app.query = "PROSINEC"
         #expect(fixture.app.visibleItems.count == 1)
         fixture.app.query = "leden"
         #expect(fixture.app.visibleItems.isEmpty)
-        #expect(fixture.app.tagCounts.map(\.tag) == ["Faktura"])
+        #expect(fixture.app.tagCounts.map(\.tag) == ["Invoice"])
     }
 
     @Test func givenNameStays() async throws {
-        let fixture = Fixture(lines: [line("Jiný text")]); defer { fixture.clean() }
-        await fixture.app.add(sampleImage(), name: "Okno prohlížeče", source: .window, scale: 2)
+        let fixture = Fixture(lines: [line("Other text")]); defer { fixture.clean() }
+        await fixture.app.add(sampleImage(), name: "Browser window", source: .window, scale: 2)
         await fixture.app.waitForAnalysis()
-        #expect(fixture.app.items[0].name == "Okno prohlížeče")
+        #expect(fixture.app.items[0].name == "Browser window")
     }
 
     @Test func renameDuringAnalysisWins() async throws {
         let fixture = Fixture(); defer { fixture.clean() }
-        fixture.app.readText = { _ in try await Task.sleep(for: .milliseconds(300)); return [line("Automatický")] }
+        fixture.app.readText = { _ in try await Task.sleep(for: .milliseconds(300)); return [line("Automatic")] }
         let item = try #require(await fixture.app.add(sampleImage(), source: .area, scale: 2))
-        await fixture.app.rename(item, to: "Můj název")
+        await fixture.app.rename(item, to: "My name")
         await fixture.app.waitForAnalysis()
-        #expect(fixture.app.items[0].name == "Můj název")
+        #expect(fixture.app.items[0].name == "My name")
         #expect(fixture.app.insights[item.id] != nil)
-        #expect(try await fixture.app.store.list().items[0].name == "Můj název")
+        #expect(try await fixture.app.store.list().items[0].name == "My name")
     }
 
     @Test func trashDuringAnalysisIsQuiet() async throws {
@@ -52,7 +52,7 @@ private func key(_ characters: String, _ code: Int, _ flags: NSEvent.ModifierFla
         await fixture.app.moveToTrash(item)
         await fixture.app.waitForAnalysis()
         #expect(errors == 0 && fixture.app.insights[item.id] == nil)
-        // Úklid po testu: vrátit z Koše a smazat s celou zkušební složkou.
+        // Cleanup after the test: put back from the Trash and delete with the whole test folder.
         await fixture.app.restoreTrashed()
         #expect(fixture.app.items.map(\.id) == [item.id])
         await fixture.app.waitForAnalysis()
@@ -64,21 +64,21 @@ private func key(_ characters: String, _ code: Int, _ flags: NSEvent.ModifierFla
         let item = try #require(await fixture.app.add(sampleImage(), source: .area, scale: 2))
         await fixture.app.waitForAnalysis()
         #expect(fixture.app.failedAnalyses == [item.id])
-        fixture.app.readText = { _ in [line("Povedlo se")] }
+        fixture.app.readText = { _ in [line("It worked")] }
         fixture.app.analyzeAgain(item)
         await fixture.app.waitForAnalysis()
-        #expect(fixture.app.failedAnalyses.isEmpty && fixture.app.items[0].name == "Povedlo se")
+        #expect(fixture.app.failedAnalyses.isEmpty && fixture.app.items[0].name == "It worked")
     }
 
     @Test func modelSuggestionIsUsedOnlyWhenAllowed() async throws {
         for allowed in [true, false] {
             let fixture = Fixture(lines: [line("Invoice for December")]); defer { fixture.clean() }
             fixture.app.usesLanguageModel = allowed
-            fixture.app.suggest = { _ in .init(name: "December invoice", tags: ["faktura", "Billing"], summary: "An invoice.") }
+            fixture.app.suggest = { _ in .init(name: "December invoice", tags: ["invoice", "Billing"], summary: "An invoice.") }
             let item = try #require(await fixture.app.add(sampleImage(), source: .area, scale: 2))
             await fixture.app.waitForAnalysis()
             #expect(fixture.app.items[0].name == (allowed ? "December invoice" : "Invoice for December"))
-            #expect(fixture.app.insights[item.id]?.tags == (allowed ? ["Faktura", "Billing"] : ["Faktura"]))
+            #expect(fixture.app.insights[item.id]?.tags == (allowed ? ["Invoice", "Billing"] : ["Invoice"]))
             #expect((fixture.app.insights[item.id]?.summary != nil) == allowed)
         }
     }
@@ -91,11 +91,11 @@ private func key(_ characters: String, _ code: Int, _ flags: NSEvent.ModifierFla
         #expect(fixture.app.insights.isEmpty)
         fixture.app.readsText = true
         await fixture.app.waitForAnalysis()
-        await fixture.app.setTags(["Důležité"], for: item)
+        await fixture.app.setTags(["Important"], for: item)
         await fixture.app.reload()
         await fixture.app.waitForAnalysis()
-        #expect(fixture.app.insights[item.id]?.tags == ["Důležité"])
-        fixture.app.query = "dulezite"
+        #expect(fixture.app.insights[item.id]?.tags == ["Important"])
+        fixture.app.query = "important"
         #expect(fixture.app.visibleItems.count == 1)
     }
 
@@ -127,7 +127,7 @@ private func key(_ characters: String, _ code: Int, _ flags: NSEvent.ModifierFla
         let app = fixture.app
         #expect(app.setShortcut(Shortcut(keyCode: kVK_ANSI_9, flags: [.control, .option], key: "9"), for: .area) == nil)
         #expect(app.setShortcut(CaptureKind.area.defaultShortcut, for: .window) == nil)
-        // Napodobuje systém: obsazenou zkratku podruhé nedá.
+        // Imitates the system: it won't give out a taken shortcut twice.
         var held: [CaptureKind: String] = [.area: "⌃⌥9", .window: "⌃⌥1", .screen: "⌃⌥3", .scroll: "⌃⌥4", .recording: "⌃⌥5"]
         app.suspendHotKeys = { if $0 { held = [:] } }
         app.registerHotKey = { kind, shortcut in
@@ -167,21 +167,21 @@ private func key(_ characters: String, _ code: Int, _ flags: NSEvent.ModifierFla
     }
 
     @Test func openEditorLearnsNewNameAndExportHidesBlurredTitle() async throws {
-        let fixture = Fixture(lines: [line("Jan Vzorový")]); defer { fixture.clean() }
+        let fixture = Fixture(lines: [line("John Sample")]); defer { fixture.clean() }
         let app = fixture.app
         var names: [String] = []
         app.renamed = { names.append($0.name) }
         let item = try #require(await app.add(sampleImage(), source: .area, scale: 1))
         await app.waitForAnalysis()
-        #expect(names == ["Jan Vzorový"])
+        #expect(names == ["John Sample"])
         let named = app.items[0]
-        #expect(app.exportName(named, document: EditDocument()) == "Jan Vzorový")
+        #expect(app.exportName(named, document: EditDocument()) == "John Sample")
         let blur = Annotation(kind: .blur, start: .zero, end: CGPoint(x: 300, y: 100), color: RGBA(0, 0, 0), width: 4)
-        #expect(app.exportName(named, document: EditDocument(annotations: [blur])).hasPrefix("Snímek"))
-        #expect(app.exportName(named, document: nil).hasPrefix("Snímek"))
+        #expect(app.exportName(named, document: EditDocument(annotations: [blur])).hasPrefix("Screenshot"))
+        #expect(app.exportName(named, document: nil).hasPrefix("Screenshot"))
         let window = EditorWindow(model: EditorModel(item: item, image: sampleImage(), document: EditDocument(), store: app.store), app: app)
         window.renamed(named)
-        #expect(window.title == "Jan Vzorový" && window.model.item.name == "Jan Vzorový")
+        #expect(window.title == "John Sample" && window.model.item.name == "John Sample")
     }
 
     @Test func flushWaitsForRunningSave() async throws {
@@ -210,12 +210,12 @@ private func key(_ characters: String, _ code: Int, _ flags: NSEvent.ModifierFla
 }
 
 @Suite struct RecognitionTests {
-    /// Skutečné rozpoznání: slovo ze snímku ho najde a poloha odpovídá obrázku.
+    /// Real recognition: a word from the screenshot finds it and its position matches the image.
     @Test func readsCzechText() async throws {
         let lines = try await Analyzer.readText(sampleImage(1200, 800, title: "Žluťoučký kůň platí fakturu"))
         let title = try #require(lines.first { $0.text.folded.contains("zlutoucky kun") })
         #expect(title.text.contains("fakturu"))
         #expect(title.rect.minY > 60 && title.rect.maxY < 160 && title.rect.minX > 280)
-        #expect(Heuristics.tags(for: lines) == ["Faktura"])
+        #expect(Heuristics.tags(for: lines) == ["Invoice"])
     }
 }

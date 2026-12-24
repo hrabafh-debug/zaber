@@ -4,7 +4,7 @@ import ScreenCaptureKit
 import SwiftUI
 import ZaberCore
 
-/// Řídí nahrávání od výběru záběru po uložení do knihovny.
+/// Manages recording from choosing the area to saving it to the library.
 final class RecordingController {
     private enum State { case idle, preparing, recording, finishing }
 
@@ -12,7 +12,7 @@ final class RecordingController {
     private var state = State.idle
     private var recorder: ScreenRecorder?
     private var draft: LibraryStore.Draft?
-    /// Zdroj skončil ještě během spouštění.
+    /// The source ended while still starting up.
     private var earlyFailure: (any Error)?
     private var panels: [NSPanel] = []
     private var screen: NSScreen?
@@ -24,7 +24,7 @@ final class RecordingController {
 
     var isActive: Bool { state != .idle }
 
-    /// Zkratka i tlačítko: spustí, nebo ukončí.
+    /// Shortcut and button alike: starts or stops.
     func toggle() async {
         switch state {
         case .idle: await start()
@@ -44,7 +44,7 @@ final class RecordingController {
         } catch {
             if let draft { try? await model.store.discard(draft) }
             cleanUp()
-            model.reportError("Nahrávání se nepodařilo spustit", error)
+            model.reportError(L("Recording couldn't be started"), error)
         }
     }
 
@@ -54,7 +54,7 @@ final class RecordingController {
         let camera = model.recordsCamera ? AVCaptureDevice.default(for: .video) : nil
         if model.recordsCamera, camera == nil { throw RecordingError.cameraMissing }
 
-        // Co se bude nahrávat.
+        // What will be recorded.
         guard var screen = NSScreen.underMouse ?? NSScreen.screens.first else { throw CaptureError.noDisplay }
         var area: CGRect?, window: WindowInfo?
         if model.recordKind != .screen {
@@ -70,7 +70,7 @@ final class RecordingController {
         }
         self.screen = screen
 
-        // Ovládání i náhled kamery jsou na obrazovce, v záznamu ale být nesmí; proto vznikají před výběrem oken.
+        // The controls and camera preview are on screen but must not be in the recording; that's why they are created before windows are chosen.
         showControls(on: screen)
         let preview = camera == nil ? nil : showCamera(on: screen)
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -106,7 +106,7 @@ final class RecordingController {
         return true
     }
 
-    /// Sudé rozměry s delší stranou nejvýš 3840 pixelů.
+    /// Even dimensions with the longer side at most 3840 pixels.
     static func pixelSize(_ size: CGSize, scale: CGFloat) -> (width: Int, height: Int) {
         let limit = min(1, 3840 / max(1, max(size.width, size.height) * scale))
         func even(_ value: CGFloat) -> Int { max(2, Int((value * scale * limit / 2).rounded(.down)) * 2) }
@@ -120,7 +120,7 @@ final class RecordingController {
         model.recordingSince = nil
         onStateChange()
         panels.forEach { $0.orderOut(nil) }
-        // I když se závěr nepovede, dříve zapsané části jsou na disku a jde je dokončit.
+        // Even if finishing fails, the parts written earlier are on disk and can be completed.
         let problem: (any Error)?
         do { try await recorder.stop(); problem = failure } catch { problem = failure ?? error }
         do {
@@ -129,14 +129,14 @@ final class RecordingController {
             let screen = screen
             cleanUp()
             onFinished(item, screen)
-            if let problem { model.reportError("Nahrávání skončilo dřív", RecordingError.interrupted(problem.localizedDescription)) }
+            if let problem { model.reportError(L("Recording ended early"), RecordingError.interrupted(problem.localizedDescription)) }
         } catch {
             cleanUp()
-            model.reportError("Nahrávku se nepodařilo uložit", problem ?? error)
+            model.reportError(L("The recording couldn't be saved"), problem ?? error)
         }
     }
 
-    /// Před ukončením aplikace: uloží, co běží, a počká na zápis.
+    /// Before the app quits: saves what is running and waits for the write.
     func finish() async {
         if state == .recording { await stop() }
         while state == .finishing { try? await Task.sleep(for: .milliseconds(50)) }
@@ -150,7 +150,7 @@ final class RecordingController {
         onStateChange()
     }
 
-    // MARK: Plovoucí ovládání
+    // MARK: Floating controls
 
     private func panel(_ size: CGSize, at origin: CGPoint) -> NSPanel {
         let panel = NSPanel(contentRect: CGRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -177,14 +177,14 @@ final class RecordingController {
         layer.backgroundColor = .black
         layer.videoGravity = .resizeAspectFill; layer.cornerRadius = 75; layer.masksToBounds = true
         view.layer = layer; view.wantsLayer = true
-        view.setAccessibilityLabel("Náhled kamery, v záznamu je zvlášť")
+        view.setAccessibilityLabel(L("Camera preview, recorded separately"))
         panel.contentView = view
         panel.orderFrontRegardless()
         return layer
     }
 }
 
-/// Panel nebývá aktivní, první kliknutí proto musí rovnou platit.
+/// The panel usually isn't active, so the first click has to count right away.
 final class ClickHost<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
@@ -198,13 +198,13 @@ struct RecordingBar: View {
             Circle().fill(Color(.sRGB, red: 1, green: 0.32, blue: 0.24)).frame(width: 10, height: 10).opacity(model.recordingSince == nil ? 0.4 : 1)
             Group {
                 if let since = model.recordingSince {
-                    TimelineView(.periodic(from: since, by: 1)) { context in Text(Czech.time(context.date.timeIntervalSince(since) + 0.05)) }
+                    TimelineView(.periodic(from: since, by: 1)) { context in Text(Wording.time(context.date.timeIntervalSince(since) + 0.05)) }
                 } else {
-                    Text("Příprava")
+                    Text("Preparing")
                 }
             }
             .monospacedDigit().font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
-            Button("Ukončit", action: stop).buttonStyle(GlossyButtonStyle()).disabled(model.recordingSince == nil).help("Ukončit nahrávání a\u{A0}uložit")
+            Button("Stop", action: stop).buttonStyle(GlossyButtonStyle()).disabled(model.recordingSince == nil).help("Stop recording and save")
         }
         .foregroundStyle(.white)
         .padding(.leading, 16).padding(.trailing, 9)

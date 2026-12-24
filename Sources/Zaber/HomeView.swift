@@ -1,8 +1,9 @@
 import SwiftUI
+import ZaberCore
 
-/// Rozměry úvodních stránek. Rostou s oknem, aby obsah nezůstal namačkaný uprostřed.
+/// Dimensions of the start pages. They grow with the window so the content doesn't stay cramped in the middle.
 struct Roominess: Hashable {
-    /// 0 v nejmenším okně, 1 ve výchozím, víc ve velkém.
+    /// 0 in the smallest window, 1 in the default one, more in a large one.
     var value: CGFloat = 0
 
     init() {}
@@ -13,14 +14,14 @@ struct Roominess: Hashable {
 
 extension EnvironmentValues { @Entry var room = Roominess() }
 
-/// Velký objekt vlevo, nadpis a volby vpravo. Společné pro úvod všech úkolů.
+/// Large object on the left, heading and options on the right. Shared by the start page of every task.
 struct StageView<Content: View>: View {
     let art: String
     let title: String
     let detail: String
-    /// Sloupec jen s krátkým textem je užší, jinak by sestava nebyla uprostřed.
+    /// A column with only short text is narrower, otherwise the layout wouldn't be centered.
     var isBrief = false
-    /// Místo pro kulaté tlačítko.
+    /// Room for the round button.
     var hasButton = true
     @ViewBuilder let content: Content
 
@@ -32,11 +33,11 @@ struct StageView<Content: View>: View {
                     .shadow(color: .black.opacity(0.32), radius: 30, y: 24)
                     .frame(width: room(172, 300))
                     .background {
-                        // Záře, která prosvítá želé a rozlévá se kolem něj.
+                        // A glow that shines through the jelly and spreads around it.
                         if let mood = LibrarySection(rawValue: art)?.mood {
                             RadialGradient(colors: [Mood.color(mood.glow).opacity(0.75), Mood.color(mood.glow).opacity(0)], center: .center, startRadius: 0, endRadius: glow / 2)
                                 .frame(width: glow, height: glow).accessibilityHidden(true)
-                                // Záře sahá až přes levou nabídku a jinak by jí brala kliknutí.
+                                // The glow reaches over the left menu and would otherwise take its clicks.
                                 .allowsHitTesting(false)
                         }
                     }
@@ -57,13 +58,13 @@ struct StageView<Content: View>: View {
     }
 }
 
-/// Rozměr přepínače v trojici.
+/// Size of a switch in a group of three.
 private struct SwitchSize: ViewModifier {
     @Environment(\.room) private var room
     func body(content: Content) -> some View { content.frame(maxWidth: .infinity).frame(height: room(54, 64)) }
 }
 
-/// Sloupec, jehož mezery rostou s oknem.
+/// A column whose spacing grows with the window.
 struct RoomyStack<Content: View>: View {
     let small, regular: CGFloat
     let alignment: HorizontalAlignment
@@ -77,7 +78,7 @@ struct RoomyStack<Content: View>: View {
     var body: some View { VStack(alignment: alignment, spacing: room(small, regular)) { content } }
 }
 
-/// Volba s malým objektem; vybraná je skleněná.
+/// An option with a small object; the selected one is glass.
 struct ChoiceRow: View {
     let art: String
     let title: String
@@ -108,7 +109,7 @@ struct HomeView: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        StageView(art: "home", title: "Nový záběr", detail: "Vyberte, co se má vyfotit. Snímek se rovnou uloží do\u{A0}knihovny.") {
+        StageView(art: "home", title: L("New Capture"), detail: L("Choose what to capture. The screenshot is saved straight to the library.")) {
             RoomyStack(4, 8, alignment: .center) {
                 ForEach(CaptureKind.shots, id: \.self) { kind in
                     ChoiceRow(art: "\(kind.rawValue)-home", title: kind.noun, hint: model.shortcut(kind).label, selected: model.homeKind == kind) { model.homeKind = kind }
@@ -123,7 +124,7 @@ struct RecordingView: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        StageView(art: "recording", title: "Nahrávání", detail: "Pohyb myši a\u{A0}kliknutí se ukládají zvlášť, přiblížení proto půjde upravit i\u{A0}potom.") {
+        StageView(art: "recording", title: L("Record"), detail: L("Mouse movement and clicks are saved separately, so you can still adjust the zooms later.")) {
             RoomyStack(16, 24) {
                 RoomyStack(4, 8, alignment: .center) {
                     ForEach([CaptureKind.area, .window, .screen], id: \.self) { kind in
@@ -132,9 +133,9 @@ struct RecordingView: View {
                 }
                 .padding(.leading, -10)
                 HStack(spacing: 8) {
-                    source("Zvuk Macu", "speaker.wave.2.fill", off: "speaker.slash.fill", $model.recordsSystemAudio)
-                    source("Mikrofon", "mic.fill", off: "mic.slash.fill", $model.recordsMicrophone)
-                    source("Kamera", "video.fill", off: "video.slash.fill", $model.recordsCamera)
+                    source(L("Mac audio"), "speaker.wave.2.fill", off: "speaker.slash.fill", $model.recordsSystemAudio)
+                    source(L("Microphone"), "mic.fill", off: "mic.slash.fill", $model.recordsMicrophone)
+                    source(L("Camera"), "video.fill", off: "video.slash.fill", $model.recordsCamera)
                 }
             }
         }
@@ -153,7 +154,7 @@ struct RecordingView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityValue(isOn.wrappedValue ? "zapnuto" : "vypnuto")
+        .accessibilityValue(isOn.wrappedValue ? L("on") : L("off"))
         .accessibilityAddTraits(.isToggle)
     }
 }
@@ -163,9 +164,9 @@ struct WebView: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        StageView(art: "web", title: "Web", detail: "Zadejte adresu a\u{A0}stránka se vyfotí celá, bez posouvání.") {
+        StageView(art: "web", title: "Web", detail: L("Enter an address and the whole page is captured, no scrolling needed.")) {
             RoomyStack(14, 22) {
-                TextField("Adresa webu", text: $model.webAddress, prompt: Text("example.com").foregroundStyle(.white.opacity(0.65)))
+                TextField("Website address", text: $model.webAddress, prompt: Text("example.com").foregroundStyle(.white.opacity(0.65)))
                     .textFieldStyle(.plain).font(.system(size: 15)).focused($focused)
                     .padding(.horizontal, 14).frame(height: 42)
                     .background(Palette.well, in: RoundedRectangle(cornerRadius: 12))
@@ -173,18 +174,18 @@ struct WebView: View {
                     .onSubmit { if !model.isLoadingWeb { model.captureWeb() } }
                     .disabled(model.isLoadingWeb)
                 HStack(spacing: 8) {
-                    width("Počítač", "desktopcomputer", 1440)
+                    width(L("Computer"), "desktopcomputer", 1440)
                     width("Tablet", "ipad", 820)
-                    width("Telefon", "iphone", 390)
+                    width(L("Phone"), "iphone", 390)
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("Celá stránka", isOn: $model.webOptions.wholePage)
-                    Toggle("Tmavý režim webu", isOn: $model.webOptions.dark)
+                    Toggle("Whole page", isOn: $model.webOptions.wholePage)
+                    Toggle("Dark mode website", isOn: $model.webOptions.dark)
                 }
                 .toggleStyle(.checkbox).font(.system(size: 14))
                 Group {
                     if model.isLoadingWeb {
-                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Stránka se načítá a\u{A0}fotí…") }
+                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading and capturing the page…") }
                     } else if let message = model.webMessage {
                         Label(message, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
                     }
@@ -208,7 +209,7 @@ struct WebView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Šířka \(value) bodů")
+        .help("Width \(value) points")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -15,7 +15,7 @@ struct Thumbnail: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .shadow(color: .black.opacity(0.28), radius: 9, y: 5)
             } else if failed {
-                Label("Náhled chybí", systemImage: "photo.badge.exclamationmark").font(.caption).foregroundStyle(.white.opacity(0.75))
+                Label("Preview missing", systemImage: "photo.badge.exclamationmark").font(.caption).foregroundStyle(.white.opacity(0.75))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -71,8 +71,8 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
         .overlay(alignment: .top) {
-            // Titulek patří do lišty okna, jako u ostatních aplikací.
-            Text(model.section == .all ? "Knihovna" : "").font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.8))
+            // The title belongs in the window bar, as in other apps.
+            Text(model.section == .all ? L("Library") : "").font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.8))
                 .frame(height: 28).padding(.leading, SidebarView.width).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
         }
         .background { Atmosphere(mood: model.section.mood).id(model.section).transition(.opacity) }
@@ -85,13 +85,13 @@ struct LibraryView: View {
             return !urls.isEmpty
         } isTargeted: { isDropTarget = $0 }
         .background {
-            // Zkratky bez viditelného tlačítka.
-            Button("Hledat") { model.section = .all; Task { searchFocused = true } }.keyboardShortcut("f").hidden()
+            // Shortcuts without a visible button.
+            Button("Search") { model.section = .all; Task { searchFocused = true } }.keyboardShortcut("f").hidden()
         }
-        .alert("Přejmenovat snímek", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { item in
-            TextField("Název", text: $newName)
-            Button("Přejmenovat") { Task { await model.rename(item, to: newName) } }
-            Button("Zrušit", role: .cancel) {}
+        .alert("Rename Screenshot", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { item in
+            TextField("Name", text: $newName)
+            Button("Rename") { Task { await model.rename(item, to: newName) } }
+            Button("Cancel", role: .cancel) {}
         }
         .sheet(item: $sharingItem) { ShareSheet(model: model, item: $0) }
         .tint(Palette.action)
@@ -116,17 +116,17 @@ struct LibraryView: View {
             Spacer(minLength: 8)
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.75))
-                TextField("Hledat", text: $model.query, prompt: Text("Hledat").foregroundStyle(.white.opacity(0.75)))
+                TextField("Search", text: $model.query, prompt: Text("Search").foregroundStyle(.white.opacity(0.75)))
                     .textFieldStyle(.plain).focused($searchFocused)
                     .onExitCommand { model.query = ""; gridFocused = true }
                 if !model.query.isEmpty {
-                    Button("Zrušit hledání", systemImage: "xmark.circle.fill") { model.query = "" }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.white.opacity(0.8))
+                    Button("Clear Search", systemImage: "xmark.circle.fill") { model.query = "" }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.white.opacity(0.8))
                 }
             }
             .padding(.horizontal, 10).frame(minWidth: 90, idealWidth: 180, maxWidth: 180).frame(height: 30).glass(9)
-            .help("Hledat v\u{A0}názvech, štítcích a\u{A0}textu (⌘F)")
-            iconButton("Importovat obrázky", "plus", help: "Vybrat obrázky z\u{A0}disku (⌘O)") { model.importImages() }
-            iconButton("Podrobnosti", "info.circle", help: "Zobrazit nebo skrýt podrobnosti (⌘I)") { model.showsDetail.toggle() }
+            .help("Search names, tags and text (⌘F)")
+            iconButton(L("Import images"), "plus", help: L("Choose images from disk (⌘O)")) { model.importImages() }
+            iconButton(L("Details"), "info.circle", help: L("Show or hide details (⌘I)")) { model.showsDetail.toggle() }
                 .keyboardShortcut("i")
         }
         .padding(.horizontal, Self.margin).padding(.top, 14).padding(.bottom, 2)
@@ -148,12 +148,12 @@ struct LibraryView: View {
             } else if !visible.isEmpty {
                 grid
             } else if model.query.isEmpty {
-                StageView(art: "all", title: "Zatím prázdno", detail: "Všechno, co vyfotíte nebo nahrajete, se objeví tady. Obrázky sem jde i\u{A0}přetáhnout.", isBrief: true, hasButton: false) {
-                    Button("Importovat obrázky…") { model.importImages() }.buttonStyle(GlassButtonStyle())
+                StageView(art: "all", title: L("Nothing here yet"), detail: L("Everything you capture or record appears here. You can also drag images in."), isBrief: true, hasButton: false) {
+                    Button("Import Images…") { model.importImages() }.buttonStyle(GlassButtonStyle())
                 }
             } else {
-                StageView(art: "all", title: "Nic se nenašlo", detail: "„\(model.query)“ není v\u{A0}žádném názvu, štítku ani textu.", isBrief: true, hasButton: false) {
-                    Button("Zrušit hledání") { model.query = ""; model.filter = .all }.buttonStyle(GlassButtonStyle())
+                StageView(art: "all", title: L("No results"), detail: L("“\(model.query)” isn't in any name, tag or text."), isBrief: true, hasButton: false) {
+                    Button("Clear Search") { model.query = ""; model.filter = .all }.buttonStyle(GlassButtonStyle())
                 }
             }
         }
@@ -190,17 +190,17 @@ struct LibraryView: View {
             Thumbnail(model: model, id: item.id)
                 .overlay(alignment: .bottomTrailing) {
                     if let duration = item.duration {
-                        Text(Czech.time(duration)).font(.caption.weight(.medium)).monospacedDigit()
+                        Text(Wording.time(duration)).font(.caption.weight(.medium)).monospacedDigit()
                             .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.65), in: Capsule()).padding(6)
                     }
                 }
                 .overlay(alignment: .topTrailing) {
                     if model.sharing.share(for: item.id) != nil {
-                        Image(systemName: "link").font(.system(size: 11, weight: .bold)).frame(width: 24, height: 24).background(Mood.color(LibrarySection.all.mood.action), in: Circle()).padding(4).help("Sdílí se odkazem")
+                        Image(systemName: "link").font(.system(size: 11, weight: .bold)).frame(width: 24, height: 24).background(Mood.color(LibrarySection.all.mood.action), in: Circle()).padding(4).help("Shared with a link")
                     }
                 }
                 .aspectRatio(3 / 2, contentMode: .fit)
-            Text(copied == item.id ? "Zkopírováno" : item.name).font(.callout).lineLimit(1).truncationMode(.middle)
+            Text(copied == item.id ? L("Copied") : item.name).font(.callout).lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(.white.opacity(selected ? 1 : 0.85))
         }
         .padding(10)
@@ -211,24 +211,24 @@ struct LibraryView: View {
         .simultaneousGesture(TapGesture().onEnded { model.selection = item.id; gridFocused = true })
         .onDrag { model.dragProvider(item) }
         .contextMenu {
-            Button("Upravit") { model.openEditor(item) }
+            Button("Edit") { model.openEditor(item) }
             if item.duration == nil {
-                Button("Kopírovat") { copy(item) }
-                Button("Rozpohybovat…") { model.animate(item) }
+                Button("Copy") { copy(item) }
+                Button("Animate…") { model.animate(item) }
             }
-            Button(model.sharing.share(for: item.id) == nil ? "Sdílet…" : "Upravit sdílení…") { sharingItem = item }
-            Button("Přejmenovat…") { newName = item.name; renaming = item }
-            Button("Zobrazit originál ve Finderu") { NSWorkspace.shared.activateFileViewerSelecting([item.duration == nil ? model.store.originalURL(item.id) : model.store.movieURL(item.id)]) }
+            Button(model.sharing.share(for: item.id) == nil ? L("Share…") : L("Edit Sharing…")) { sharingItem = item }
+            Button("Rename…") { newName = item.name; renaming = item }
+            Button("Show Original in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.duration == nil ? model.store.originalURL(item.id) : model.store.movieURL(item.id)]) }
             Divider()
-            Button("Přesunout do Koše", role: .destructive) { Task { await model.moveToTrash(item) } }
+            Button("Move to Trash", role: .destructive) { Task { await model.moveToTrash(item) } }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((item.duration == nil ? "Snímek \(item.name)" : "Nahrávka \(item.name)") + (model.sharing.share(for: item.id) == nil ? "" : ", sdílí se"))
-        .accessibilityAction(named: "Sdílet") { sharingItem = item }
+        .accessibilityLabel((item.duration == nil ? L("Screenshot \(item.name)") : L("Recording \(item.name)")) + (model.sharing.share(for: item.id) == nil ? "" : L(", shared")))
+        .accessibilityAction(named: "Share") { sharingItem = item }
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { model.openEditor(item) }
-        .accessibilityAction(named: "Kopírovat") { copy(item) }
-        .accessibilityAction(named: "Přesunout do Koše") { Task { await model.moveToTrash(item) } }
+        .accessibilityAction(named: "Copy") { copy(item) }
+        .accessibilityAction(named: "Move to Trash") { Task { await model.moveToTrash(item) } }
     }
 
     private func copy(_ item: ShotItem) {
@@ -264,8 +264,8 @@ struct LibraryView: View {
     @ViewBuilder private var undoBar: some View {
         if let trashed = model.trashed {
             HStack(spacing: 12) {
-                Text("„\(trashed.item.name)“ je v\u{A0}Koši.").lineLimit(1).truncationMode(.middle)
-                Button("Vrátit") { Task { await model.restoreTrashed() } }
+                Text("“\(trashed.item.name)” is in the Trash.").lineLimit(1).truncationMode(.middle)
+                Button("Put Back") { Task { await model.restoreTrashed() } }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(Mood.color(model.section.mood.deep), in: RoundedRectangle(cornerRadius: 12))
@@ -281,7 +281,7 @@ struct LibraryView: View {
         HStack {
             Text(text)
             Spacer()
-            Button("Zavřít") { model.notice = nil }.buttonStyle(GlassButtonStyle())
+            Button("Close") { model.notice = nil }.buttonStyle(GlassButtonStyle())
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .glass(14)
@@ -290,9 +290,9 @@ struct LibraryView: View {
 
     private var damagedBanner: some View {
         HStack {
-            Label("\(Czech.snapshots(model.damaged.count)) nejde přečíst. Ostatní jsou v\u{A0}pořádku.", systemImage: "exclamationmark.triangle")
+            Label("\(Wording.snapshots(model.damaged.count)) couldn't be read. The rest are fine.", systemImage: "exclamationmark.triangle")
             Spacer()
-            Button("Zobrazit ve Finderu") {
+            Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting(model.damaged.map { model.store.root.appending(path: $0) })
             }
         }
@@ -308,13 +308,13 @@ struct PermissionBanner: View {
     var body: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Záběr zatím nevidí obrazovku").fontWeight(.semibold)
-                Text("V\u{A0}Nastavení povolte Záběru záznam obrazovky a\u{A0}potom ho spusťte znovu. Snímky zůstávají jen v\u{A0}tomto Macu.")
+                Text("Záběr can't see the screen yet").fontWeight(.semibold)
+                Text("Allow screen recording for Záběr in Settings, then open it again. Screenshots stay on this Mac only.")
                     .font(.callout).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button("Otevřít Nastavení") { Permission.openSettings() }.buttonStyle(GlossyButtonStyle())
-            Button("Spustit znovu") { Permission.relaunch(sharing) }.buttonStyle(GlassButtonStyle())
+            Button("Open Settings") { Permission.openSettings() }.buttonStyle(GlossyButtonStyle())
+            Button("Reopen") { Permission.relaunch(sharing) }.buttonStyle(GlassButtonStyle())
         }
         .foregroundStyle(.white)
         .padding(16)
@@ -325,7 +325,7 @@ struct PermissionBanner: View {
 
 enum Permission {
     static func openSettings() {
-        // První žádost zapíše aplikaci do seznamu v Nastavení.
+        // The first request adds the app to the list in Settings.
         CGRequestScreenCaptureAccess()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
@@ -333,7 +333,7 @@ enum Permission {
     }
 
     static func relaunch(_ sharing: Sharing) {
-        // Nová instance potřebuje stejný port, jinak by dřívější odkazy přestaly platit.
+        // The new instance needs the same port, otherwise earlier links would stop working.
         sharing.stop()
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true

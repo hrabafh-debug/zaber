@@ -4,7 +4,7 @@ import FoundationModels
 import Vision
 import ZaberCore
 
-/// Čtení textu a návrhy popisu. Vše běží v tomto Macu, nic se neodesílá.
+/// Reads text and suggests descriptions. Everything runs on this Mac, nothing is sent anywhere.
 nonisolated enum Analyzer {
     struct Suggestion: Sendable, Equatable {
         var name: String
@@ -29,10 +29,10 @@ nonisolated enum Analyzer {
 
         var explanation: String {
             switch self {
-            case .ready: "Model je připravený. Češtinu zatím neumí, české snímky se proto popisují podle pravidel."
-            case .notReady: "Model ještě není stažený. Zatím se názvy a štítky tvoří podle pravidel."
-            case .turnedOff: "Apple Intelligence je vypnutá v Nastavení systému. Názvy a štítky se tvoří podle pravidel."
-            case .unsupported: "Tento Mac model nemá. Názvy a štítky se tvoří podle pravidel."
+            case .ready: L("The model is ready. It doesn't support Czech yet, so Czech screenshots are described using rules.")
+            case .notReady: L("The model hasn't been downloaded yet. Until then, names and tags are created using rules.")
+            case .turnedOff: L("Apple Intelligence is turned off in System Settings. Names and tags are created using rules.")
+            case .unsupported: L("This Mac doesn't have the model. Names and tags are created using rules.")
             }
         }
     }
@@ -47,8 +47,8 @@ nonisolated enum Analyzer {
         }
     }
 
-    /// Vrátí `nil`, když model není k dispozici, neumí jazyk textu nebo odmítne odpovědět.
-    /// Volající pak použije pravidla, proto se chyba dál nehlásí.
+    /// Returns `nil` when the model isn't available, doesn't support the language of the text or refuses to answer.
+    /// The caller then falls back to rules, so the error isn't reported any further.
     @concurrent static func suggest(_ text: String) async -> Suggestion? {
         guard #available(macOS 26, *), modelStatus == .ready, text.count >= 20,
               let language = text.dominantLanguage,
