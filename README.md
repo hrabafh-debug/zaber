@@ -29,13 +29,13 @@ The content in the pictures and videos is made up.
 
 ## Language
 
-The app is in English and Czech and follows the language of your Mac. English was added after version 0.2, so the 0.2 download is still in Czech only. The animation and videos above also show the Czech interface.
+The app is in English and Czech and follows the language of your Mac. The animation and videos above show the Czech interface.
 
 ## Installation
 
 You need macOS 15 or later and a Mac with Apple silicon (M1 or later).
 
-1. Download `Zaber-0.2.dmg` from the [latest release](https://github.com/hrabafh-debug/zaber/releases/latest), open it and drag Záběr to the Applications folder.
+1. Download `Zaber-0.3.dmg` from the [latest release](https://github.com/hrabafh-debug/zaber/releases/latest), open it and drag Záběr to the Applications folder.
 2. The first time you open it, macOS blocks the app because it isn't verified by Apple. Close the message.
 3. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway** next to Záběr.
 4. Allow screen recording for the app and open it again.
