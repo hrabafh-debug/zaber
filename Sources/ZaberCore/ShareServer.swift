@@ -1,14 +1,17 @@
 import Foundation
 import Network
+import Security
 
 /// A small web server for shared items. It can only serve the page, its content and adding a comment.
 /// Serves only devices on the local network and runs only when there is something to share.
 public final class ShareServer: @unchecked Sendable {
-    public static let preferredPort: UInt16 = 47_331
+    public static let preferredPort: UInt16 = 47_331, preferredSecurePort: UInt16 = 47_341
     static let maximumConnections = 32, maximumHead = 16 * 1024, maximumBody = 16 * 1024
 
     private let store: ShareStore
     private let loopbackOnly: Bool
+    /// With an identity the server speaks only HTTPS and serves only encrypted shares; without it only HTTP and the others.
+    private let identity: ShareIdentity?
     private let onComment: @Sendable () -> Void
     /// The server stopped listening after a successful start.
     private let onFailure: @Sendable () -> Void
@@ -17,13 +20,13 @@ public final class ShareServer: @unchecked Sendable {
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
 
-    public init(store: ShareStore, loopbackOnly: Bool = false, onFailure: @escaping @Sendable () -> Void = {}, onComment: @escaping @Sendable () -> Void = {}) {
-        self.store = store; self.loopbackOnly = loopbackOnly; self.onComment = onComment; self.onFailure = onFailure
+    public init(store: ShareStore, identity: ShareIdentity? = nil, loopbackOnly: Bool = false, onFailure: @escaping @Sendable () -> Void = {}, onComment: @escaping @Sendable () -> Void = {}) {
+        self.store = store; self.identity = identity; self.loopbackOnly = loopbackOnly; self.onComment = onComment; self.onFailure = onFailure
     }
 
     /// - Returns: the port the server is listening on.
     public func start(port: UInt16 = preferredPort) async throws -> UInt16 {
-        let parameters = NWParameters.tcp
+        let parameters = try parameters()
         parameters.allowLocalEndpointReuse = true
         if loopbackOnly { parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!) }
         let listener = loopbackOnly ? try NWListener(using: parameters) : try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port)!)
@@ -44,6 +47,17 @@ public final class ShareServer: @unchecked Sendable {
             listener.newConnectionHandler = { [weak self] in self?.accept($0) }
             queue.async { [self] in self.listener = listener; listener.start(queue: queue) }
         }
+    }
+
+    private func parameters() throws -> NWParameters {
+        guard let identity else { return .tcp }
+        guard let local = sec_identity_create(identity.identity) else { throw CocoaError(.featureUnsupported) }
+        let tls = NWProtocolTLS.Options(), options = tls.securityProtocolOptions
+        sec_protocol_options_set_local_identity(options, local)
+        // The system picks the cipher and the key exchange: on newer systems X25519 together with ML-KEM-768 when the browser supports it.
+        sec_protocol_options_set_min_tls_protocol_version(options, .TLSv13)
+        sec_protocol_options_add_tls_application_protocol(options, "http/1.1")
+        return NWParameters(tls: tls)
     }
 
     public func stop() {
@@ -129,7 +143,7 @@ public final class ShareServer: @unchecked Sendable {
 
     func route(_ request: Request) async -> Response {
         let parts = request.path.split(separator: "/", omittingEmptySubsequences: false).dropFirst().map(String.init)
-        guard (2...3).contains(parts.count), parts[0] == "s", let (share, file) = await store.lookup(parts[1]) else { return Self.notFound }
+        guard (2...3).contains(parts.count), parts[0] == "s", let (share, file) = await store.lookup(parts[1]), share.isEncrypted == (identity != nil) else { return Self.notFound }
         let action = parts.count == 3 ? parts[2] : nil
         switch (request.method, action) {
         case ("GET", nil), ("HEAD", nil):
@@ -143,7 +157,7 @@ public final class ShareServer: @unchecked Sendable {
             return Response(status: 206, headers: headers, file: (file, range))
         case ("POST", "comment"):
             // Another site must not post a comment on the visitor's behalf. Our own page sends its origin only thanks to Referrer-Policy: same-origin.
-            if let origin = request.headers["origin"], origin != "http://\(request.headers["host"] ?? "")" { return Response(status: 403) }
+            if let origin = request.headers["origin"], origin != "\(identity == nil ? "http" : "https")://\(request.headers["host"] ?? "")" { return Response(status: 403) }
             guard request.headers["content-type"]?.lowercased().hasPrefix("application/x-www-form-urlencoded") == true, let form = Request.form(request.body) else { return Response(status: 400) }
             let result = try? await store.comment(on: share.token, author: form["name"] ?? "", text: form["text"] ?? "")
             switch result {

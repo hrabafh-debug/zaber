@@ -83,7 +83,7 @@ import Testing
         let fixture = Fixture(); defer { fixture.clean() }
         let app = fixture.app, item = try #require(await app.add(sampleImage(200, 100), name: "Sample", source: .area, scale: 1))
         await app.sharing.resume()
-        #expect(app.sharing.port == nil && app.sharing.shares.isEmpty && !FileManager.default.fileExists(atPath: fixture.root.path + "-Sdileni"))
+        #expect(app.sharing.ports.isEmpty && app.sharing.shares.isEmpty && !FileManager.default.fileExists(atPath: fixture.root.path + "-Sdileni"))
         await app.share(item, lifetime: .hour, allowsComments: true)
         let share = try #require(app.sharing.share(for: item.id)), link = try #require(app.sharing.link(share))
         #expect(await status(link) == 200)
@@ -98,7 +98,7 @@ import Testing
         #expect(await status(sameLink) == 200)
         again.stop()
         await app.moveToTrash(item)
-        #expect(app.sharing.shares.isEmpty && app.sharing.port == nil && app.filter == .all)
+        #expect(app.sharing.shares.isEmpty && app.sharing.ports.isEmpty && app.filter == .all)
     }
 
     @Test func trashWhilePreparingNeverShares() async throws {
@@ -108,7 +108,7 @@ import Testing
         while !app.sharing.isPreparing { await Task.yield() }
         await app.moveToTrash(item)
         await sharing
-        #expect(!app.items.contains(item) && app.sharing.shares.isEmpty && app.sharing.port == nil)
+        #expect(!app.items.contains(item) && app.sharing.shares.isEmpty && app.sharing.ports.isEmpty)
     }
 
     @Test func simultaneousRefreshStartsOneServer() async throws {
@@ -126,6 +126,31 @@ import Testing
         #expect(await status(link) == nil)
     }
 
+    @Test func openAndEncryptedSharesRunSideBySide() async throws {
+        let fixture = Fixture(); defer { fixture.clean() }
+        let app = fixture.app
+        let open = try #require(await app.add(sampleImage(200, 100), name: "Open", source: .area, scale: 1)), secret = try #require(await app.add(sampleImage(200, 100), name: "Secret", source: .area, scale: 1))
+        await app.share(open, lifetime: .hour, allowsComments: true)
+        #expect(app.sharing.fingerprint == nil)
+        await app.share(secret, lifetime: .hour, allowsComments: true, isEncrypted: true)
+        let openShare = try #require(app.sharing.share(for: open.id)), openLink = try #require(app.sharing.link(openShare)), share = try #require(app.sharing.share(for: secret.id)), link = try #require(app.sharing.link(share))
+        #expect(openLink.hasPrefix("http://") && link.hasPrefix("https://"))
+        #expect(await status(openLink) == 200)
+        #expect(await status(link) == nil, "an unknown certificate must not be trusted silently")
+        // The encrypted item can't be reached through the open server.
+        #expect(await status(openLink.replacingOccurrences(of: openShare.token, with: share.token)) == 404)
+        let fingerprint = try #require(app.sharing.fingerprint)
+        app.sharing.stop()
+        let again = Sharing(root: URL(filePath: fixture.root.path + "-Sdileni"), loopbackOnly: true)
+        await again.resume()
+        #expect(again.fingerprint == fingerprint && again.ports.count == 2)
+        again.stop()
+        await app.stopSharing(open)
+        #expect(app.sharing.ports[.plain] == nil && app.sharing.ports[.encrypted] != nil)
+        await app.stopSharing(secret)
+        #expect(app.sharing.ports.isEmpty)
+    }
+
     @Test func recordingIsSharedAsVideo() async throws {
         let fixture = Fixture(); defer { fixture.clean() }
         let item = try await fixture.recording(seconds: 1)
@@ -137,12 +162,12 @@ import Testing
     }
 }
 
-/// The sharing page to look at in a browser, on this computer only: ZABER_PAGE=<seconds> ZABER_OUTPUT=<file with the address>
+/// The sharing page to look at in a browser, on this computer only: ZABER_PAGE=<seconds> ZABER_OUTPUT=<file with the address> [ZABER_HTTPS=1]
 @Test(.enabled(if: ProcessInfo.processInfo.environment["ZABER_PAGE"] != nil)) func servesSharePage() async throws {
     let environment = ProcessInfo.processInfo.environment
     let fixture = Fixture(); defer { fixture.clean() }
     let item = try #require(await fixture.app.add(sampleImage(), name: "Order overview (sample)", source: .area, scale: 2))
-    await fixture.app.share(item, lifetime: .hour, allowsComments: true)
+    await fixture.app.share(item, lifetime: .hour, allowsComments: true, isEncrypted: environment["ZABER_HTTPS"] != nil)
     let share = try #require(fixture.app.sharing.share(for: item.id))
     try #require(fixture.app.sharing.link(share)).write(toFile: environment["ZABER_OUTPUT"]!, atomically: true, encoding: .utf8)
     try await Task.sleep(for: .seconds(Double(environment["ZABER_PAGE"]!)!))

@@ -20,8 +20,16 @@ public struct Share: Codable, Hashable, Identifiable, Sendable {
     public let createdAt: Date
     public let expiresAt: Date
     public let allowsComments: Bool
+    /// Missing in shares from versions that couldn't encrypt.
+    private let encrypted: Bool?
     public var comments: [ShareComment] = []
+    public var isEncrypted: Bool { encrypted ?? false }
     public var id: String { token }
+
+    init(token: String, itemID: UUID, title: String, kind: Kind, createdAt: Date, expiresAt: Date, allowsComments: Bool, isEncrypted: Bool) {
+        self.token = token; self.itemID = itemID; self.title = title; self.kind = kind; self.createdAt = createdAt; self.expiresAt = expiresAt
+        self.allowsComments = allowsComments; encrypted = isEncrypted
+    }
 
     public func isActive(at date: Date = Date()) -> Bool { date < expiresAt }
 }
@@ -67,9 +75,9 @@ public actor ShareStore {
     }
 
     /// Moves the prepared file into the share.
-    public func create(itemID: UUID, title: String, kind: Share.Kind, file: URL, lifetime: TimeInterval, allowsComments: Bool, now: Date = Date()) throws -> Share {
+    public func create(itemID: UUID, title: String, kind: Share.Kind, file: URL, lifetime: TimeInterval, allowsComments: Bool, isEncrypted: Bool = false, now: Date = Date()) throws -> Share {
         load()
-        let share = Share(token: try Self.makeToken(), itemID: itemID, title: String(title.prefix(200)), kind: kind, createdAt: now, expiresAt: now + lifetime, allowsComments: allowsComments)
+        let share = Share(token: try Self.makeToken(), itemID: itemID, title: String(title.prefix(200)), kind: kind, createdAt: now, expiresAt: now + lifetime, allowsComments: allowsComments, isEncrypted: isEncrypted)
         try FileManager.default.createDirectory(at: folder(share.token), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         do {
             try FileManager.default.moveItem(at: file, to: content(share))

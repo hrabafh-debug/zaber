@@ -357,10 +357,10 @@ final class AppModel {
     // MARK: Sharing
 
     /// Creates a link to the current state of the item. Nothing is ever shared except through this step.
-    func share(_ item: ShotItem, lifetime: Sharing.Lifetime, allowsComments: Bool) async {
+    func share(_ item: ShotItem, lifetime: Sharing.Lifetime, allowsComments: Bool, isEncrypted: Bool = false) async {
         do {
             let title = exportName(item, document: try? store.savedDocument(item.id))
-            try await sharing.create(item: item.id, title: title, kind: item.duration == nil ? .png : .mp4, lifetime: lifetime, allowsComments: allowsComments) {
+            try await sharing.create(item: item.id, title: title, kind: item.duration == nil ? .png : .mp4, lifetime: lifetime, allowsComments: allowsComments, isEncrypted: isEncrypted) {
                 let url = FileManager.default.temporaryDirectory.appending(path: "zaber-share-\(UUID().uuidString)")
                 if item.duration == nil {
                     try await exportedPNG(item).write(to: url)
